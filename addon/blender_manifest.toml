@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "animforge"
+version = "0.3.0"
+name = "AnimForge"
+tagline = "Code-driven animation DSL for rigged armatures"
+maintainer = "AnimForge"
+type = "add-on"
+
+blender_version_min = "5.0.0"
+
+license = [
+  "SPDX:MIT",
+]

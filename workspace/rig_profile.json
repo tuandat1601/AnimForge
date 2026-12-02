@@ -1,0 +1,386 @@
+{
+  "armature": "metarig.004",
+  "bone_count": 76,
+  "bones": [
+    {
+      "name": "spine",
+      "parent": null,
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.001",
+      "parent": "spine",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.002",
+      "parent": "spine.001",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.003",
+      "parent": "spine.002",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.004",
+      "parent": "spine.003",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.005",
+      "parent": "spine.004",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.006",
+      "parent": "spine.005",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "Bone",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.008",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.009",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.007",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.012",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.013",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.014",
+      "parent": "spine.006",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "shoulder.L",
+      "parent": "spine.003",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "upper_arm.L",
+      "parent": "shoulder.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "forearm.L",
+      "parent": "upper_arm.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "hand.L",
+      "parent": "forearm.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.01.L",
+      "parent": "hand.L",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_index.01.L",
+      "parent": "palm.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_index.02.L",
+      "parent": "f_index.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_index.03.L",
+      "parent": "f_index.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.01.L",
+      "parent": "palm.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.02.L",
+      "parent": "thumb.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.03.L",
+      "parent": "thumb.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.02.L",
+      "parent": "hand.L",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_middle.01.L",
+      "parent": "palm.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_middle.02.L",
+      "parent": "f_middle.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_middle.03.L",
+      "parent": "f_middle.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.03.L",
+      "parent": "hand.L",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_ring.01.L",
+      "parent": "palm.03.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_ring.02.L",
+      "parent": "f_ring.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_ring.03.L",
+      "parent": "f_ring.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.04.L",
+      "parent": "hand.L",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_pinky.01.L",
+      "parent": "palm.04.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_pinky.02.L",
+      "parent": "f_pinky.01.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_pinky.03.L",
+      "parent": "f_pinky.02.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "shoulder.R",
+      "parent": "spine.003",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "upper_arm.R",
+      "parent": "shoulder.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "forearm.R",
+      "parent": "upper_arm.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "hand.R",
+      "parent": "forearm.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.01.R",
+      "parent": "hand.R",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_index.01.R",
+      "parent": "palm.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_index.02.R",
+      "parent": "f_index.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_index.03.R",
+      "parent": "f_index.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.01.R",
+      "parent": "palm.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.02.R",
+      "parent": "thumb.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thumb.03.R",
+      "parent": "thumb.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.02.R",
+      "parent": "hand.R",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_middle.01.R",
+      "parent": "palm.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_middle.02.R",
+      "parent": "f_middle.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_middle.03.R",
+      "parent": "f_middle.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.03.R",
+      "parent": "hand.R",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_ring.01.R",
+      "parent": "palm.03.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_ring.02.R",
+      "parent": "f_ring.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_ring.03.R",
+      "parent": "f_ring.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "palm.04.R",
+      "parent": "hand.R",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "f_pinky.01.R",
+      "parent": "palm.04.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_pinky.02.R",
+      "parent": "f_pinky.01.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "f_pinky.03.R",
+      "parent": "f_pinky.02.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "breast.L",
+      "parent": "spine.003",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "breast.R",
+      "parent": "spine.003",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "pelvis.L",
+      "parent": "spine",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "pelvis.R",
+      "parent": "spine",
+      "rot_mode": "YXZ"
+    },
+    {
+      "name": "thigh.L",
+      "parent": "spine",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "shin.L",
+      "parent": "thigh.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "foot.L",
+      "parent": "shin.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "toe.L",
+      "parent": "foot.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "heel.02.L",
+      "parent": "foot.L",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "thigh.R",
+      "parent": "spine",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "shin.R",
+      "parent": "thigh.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "foot.R",
+      "parent": "shin.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "toe.R",
+      "parent": "foot.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "heel.02.R",
+      "parent": "foot.R",
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.010",
+      "parent": null,
+      "rot_mode": "QUATERNION"
+    },
+    {
+      "name": "spine.011",
+      "parent": "spine.010",
+      "rot_mode": "QUATERNION"
+    }
+  ]
+}

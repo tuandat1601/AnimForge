@@ -11,6 +11,10 @@
 
 *Model, rig, and weight your characters — let code & AI handle the animation, camera direction, lighting, and stylized VFX.*
 
+*Part of the **Forge Suite** for Blender 5.0+: [MeshForge](https://github.com/tuandat1601/MeshForge) → [RetopoForge](https://github.com/tuandat1601/RetopoForge) → [TexForge](https://github.com/tuandat1601/TexForge) → **AnimForge**.*
+
+*English • [Tiếng Việt](README.vi.md)*
+
 [Features](#features) • [Quick Start](#quick-start) • [Game Mode vs Film Mode](#two-workflows-game-mode--film-mode) • [Architecture](#architecture) • [Docs](#documentation) • [Roadmap](#roadmap)
 
 </div>

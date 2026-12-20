@@ -24,6 +24,11 @@ def _default_workspace_dir() -> str:
     return str(candidate) if candidate.exists() else ""
 
 
+def _default_clips_dir() -> str:
+    candidate = Path(__file__).resolve().parent.parent / "workspace" / "clips"
+    return str(candidate) if candidate.exists() else ""
+
+
 def _default_clip_file() -> str:
     candidate = Path(__file__).resolve().parent.parent / "workspace" / "clips" / "test_idle.py"
     return str(candidate) if candidate.exists() else ""
@@ -141,6 +146,18 @@ class AnimForgeSettings(PropertyGroup):
         description="Unified Film Mode Shot script defining `def build_shot(shot):`",
         subtype="FILE_PATH",
         default=_default_shot_file(),
+    )
+    clips_dir: StringProperty(
+        name="Clips Folder",
+        description="Folder of clip scripts (.py) to batch-apply onto NLA tracks",
+        subtype="DIR_PATH",
+        default=_default_clips_dir(),
+    )
+    glb_export_path: StringProperty(
+        name="GLB Output",
+        description="Target .glb file path for Game Engine export (Godot/Unity/Unreal)",
+        subtype="FILE_PATH",
+        default="",
     )
 
 
@@ -377,6 +394,114 @@ class ANIMFORGE_OT_clear_shot(Operator):
         return {"FINISHED"}
 
 
+class ANIMFORGE_OT_reload_core(Operator):
+    bl_idname = "animforge.reload_core"
+    bl_label = "Reload Core"
+    bl_description = "Hot-reload AnimForge core DSL & style presets without restarting Blender"
+
+    def execute(self, context):
+        try:
+            adapter.reload_core_modules()
+        except Exception as exc:
+            self.report({"ERROR"}, f"Reload failed: {exc}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Reloaded AnimForge core modules & styles")
+        return {"FINISHED"}
+
+
+class ANIMFORGE_OT_switch_action(Operator):
+    bl_idname = "animforge.switch_action"
+    bl_label = "Switch Action"
+    bl_description = "Activate this Action on the Armature and sync Timeline frame range"
+    bl_options = {"REGISTER", "UNDO"}
+
+    action_name: StringProperty(name="Action Name")
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        if armature is None:
+            self.report({"ERROR"}, "Select an Armature first.")
+            return {"CANCELLED"}
+        try:
+            s, e = adapter.switch_active_action(context, armature, self.action_name)
+        except Exception as exc:
+            self.report({"ERROR"}, f"Switch failed: {exc}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Active: {self.action_name} ({s}-{e})")
+        return {"FINISHED"}
+
+
+class ANIMFORGE_OT_batch_apply(Operator):
+    bl_idname = "animforge.batch_apply"
+    bl_label = "Batch Apply -> NLA"
+    bl_description = "Apply every .py clip in Clips Folder onto separate Blender 5.1 NLA tracks"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        if armature is None:
+            self.report({"ERROR"}, "Select an Armature first.")
+            return {"CANCELLED"}
+
+        settings = context.scene.animforge
+        folder_str = bpy.path.abspath(settings.clips_dir).strip()
+        if not folder_str:
+            self.report({"ERROR"}, "Select a Clips Folder first.")
+            return {"CANCELLED"}
+
+        try:
+            applied, missing_map = adapter.batch_apply_folder_to_nla(
+                context,
+                armature,
+                Path(folder_str),
+                reset_pose=settings.reset_pose,
+            )
+        except Exception as exc:
+            self.report({"ERROR"}, f"Batch Apply failed: {exc}")
+            return {"CANCELLED"}
+
+        if missing_map:
+            self.report(
+                {"WARNING"},
+                f"Batch applied {len(applied)} clip(s); missing bones in: {', '.join(missing_map.keys())}",
+            )
+        else:
+            self.report({"INFO"}, f"Batch applied {len(applied)} clip(s) to NLA tracks")
+        return {"FINISHED"}
+
+
+class ANIMFORGE_OT_export_glb(Operator):
+    bl_idname = "animforge.export_glb"
+    bl_label = "Export Game GLB"
+    bl_description = "Export .glb with all NLA tracks cleanly unmuted for Godot/Unity/Unreal"
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        if armature is None:
+            self.report({"ERROR"}, "Select an Armature first.")
+            return {"CANCELLED"}
+
+        settings = context.scene.animforge
+        out_str = bpy.path.abspath(settings.glb_export_path).strip()
+        if not out_str:
+            self.report({"ERROR"}, "Set a GLB Output file path first.")
+            return {"CANCELLED"}
+
+        out_path = Path(out_str)
+        if out_path.suffix.lower() != ".glb":
+            out_path = out_path.with_suffix(".glb")
+
+        try:
+            saved = adapter.export_game_glb(context, armature, out_path)
+        except Exception as exc:
+            self.report({"ERROR"}, f"GLB Export failed: {exc}")
+            return {"CANCELLED"}
+
+        n_tracks = len(armature.animation_data.nla_tracks) if armature.animation_data else 0
+        self.report({"INFO"}, f"Exported {saved.name} ({n_tracks} NLA clip(s))")
+        return {"FINISHED"}
+
+
 class ANIMFORGE_PT_main(Panel):
     bl_label = "AnimForge"
     bl_idname = "ANIMFORGE_PT_main"
@@ -390,13 +515,15 @@ class ANIMFORGE_PT_main(Panel):
         armature = adapter.get_active_armature(context)
 
         box = layout.box()
+        hdr = box.row(align=True)
         if armature:
-            box.label(
+            hdr.label(
                 text=f"Rig: {armature.name} ({len(armature.pose.bones)} bones)",
                 icon="ARMATURE_DATA",
             )
         else:
-            box.label(text="Select an Armature", icon="ERROR")
+            hdr.label(text="Select an Armature", icon="ERROR")
+        hdr.operator("animforge.reload_core", text="", icon="FILE_REFRESH")
 
         layout.prop(settings, "workspace_dir")
         layout.operator("animforge.export_rig", icon="EXPORT")
@@ -408,6 +535,44 @@ class ANIMFORGE_PT_main(Panel):
         row.prop(settings, "reset_pose")
         row.prop(settings, "auto_reload")
         layout.operator("animforge.apply_clip", icon="PLAY")
+
+        # Quick Action Switcher (1-click preview + auto Timeline sync)
+        if armature:
+            actions = adapter.list_armature_actions(armature)
+            if actions:
+                active_name = (
+                    armature.animation_data.action.name
+                    if (armature.animation_data and armature.animation_data.action)
+                    else ""
+                )
+                act_box = layout.box()
+                act_box.label(text=f"Actions ({len(actions)}) — 1-Click Preview:", icon="ACTION")
+                grid = act_box.grid_flow(columns=2, even_columns=True, align=True)
+                for act_name in actions[:16]:
+                    op = grid.operator(
+                        "animforge.switch_action",
+                        text=act_name,
+                        depress=(act_name == active_name),
+                    )
+                    op.action_name = act_name
+
+
+class ANIMFORGE_PT_game_export(Panel):
+    bl_label = "Game Batch & GLB Export"
+    bl_idname = "ANIMFORGE_PT_game_export"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "AnimForge"
+    bl_parent_id = "ANIMFORGE_PT_main"
+
+    def draw(self, context):
+        layout = self.layout
+        settings = context.scene.animforge
+        layout.prop(settings, "clips_dir")
+        layout.operator("animforge.batch_apply", icon="NLA")
+        layout.separator()
+        layout.prop(settings, "glb_export_path")
+        layout.operator("animforge.export_glb", icon="EXPORT")
 
 
 class ANIMFORGE_PT_director(Panel):
@@ -468,6 +633,10 @@ CLASSES = (
     AnimForgeSettings,
     ANIMFORGE_OT_export_rig,
     ANIMFORGE_OT_apply_clip,
+    ANIMFORGE_OT_reload_core,
+    ANIMFORGE_OT_switch_action,
+    ANIMFORGE_OT_batch_apply,
+    ANIMFORGE_OT_export_glb,
     ANIMFORGE_OT_export_scene,
     ANIMFORGE_OT_apply_shot,
     ANIMFORGE_OT_clear_shot,
@@ -476,6 +645,7 @@ CLASSES = (
     ANIMFORGE_OT_apply_fx,
     ANIMFORGE_OT_clear_fx,
     ANIMFORGE_PT_main,
+    ANIMFORGE_PT_game_export,
     ANIMFORGE_PT_director,
     ANIMFORGE_PT_stage,
     ANIMFORGE_PT_fx,

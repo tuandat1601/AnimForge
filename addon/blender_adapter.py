@@ -5,6 +5,7 @@ This is the ONLY module that interacts with Blender's animation & armature APIs
 API adjustments are isolated to this file.
 """
 
+import importlib
 import importlib.util
 import json
 import math
@@ -13,10 +14,23 @@ from typing import Dict, List, Optional, Tuple
 
 import bpy
 from bpy_extras import anim_utils
-from mathutils import Euler
+from mathutils import Euler, Vector
 
+from .core import dsl as _core_dsl
+from .core import ir as _core_ir
+from .core import styles as _core_styles
 from .core.dsl import Rig
 from .core.ir import AnimClip
+
+
+def reload_core_modules() -> None:
+    """Hot-reload pure-Python core modules so new styles/primitives work without restarting Blender."""
+    global Rig, AnimClip
+    importlib.reload(_core_ir)
+    importlib.reload(_core_styles)
+    importlib.reload(_core_dsl)
+    Rig = _core_dsl.Rig
+    AnimClip = _core_ir.AnimClip
 
 
 def get_active_armature(context: bpy.types.Context) -> Optional[bpy.types.Object]:
@@ -32,7 +46,7 @@ def get_active_armature(context: bpy.types.Context) -> Optional[bpy.types.Object
 
 
 def export_rig_profile(armature_obj: bpy.types.Object, out_path: Path) -> Path:
-    """Export a compact JSON profile of the armature's bones for AI consumption."""
+    """Export a compact JSON profile of the armature's bones (with local axes & length) for AI."""
     bones_data: List[Dict[str, object]] = []
     for pbone in armature_obj.pose.bones:
         rest_bone = pbone.bone
@@ -44,17 +58,29 @@ def export_rig_profile(armature_obj: bpy.types.Object, out_path: Path) -> Path:
         else:
             rest_dir = [0.0, 0.0, 0.0]
 
+        rot3 = rest_bone.matrix_local.to_3x3()
+        ax_x = (rot3 @ Vector((1.0, 0.0, 0.0))).normalized()
+        ax_y = (rot3 @ Vector((0.0, 1.0, 0.0))).normalized()
+        ax_z = (rot3 @ Vector((0.0, 0.0, 1.0))).normalized()
+
         bones_data.append(
             {
                 "name": pbone.name,
                 "parent": pbone.parent.name if pbone.parent else None,
                 "rot_mode": pbone.rotation_mode,
+                "length": round(length, 4),
                 "rest_dir": rest_dir,
+                "axes": {
+                    "x": [round(ax_x.x, 2), round(ax_x.y, 2), round(ax_x.z, 2)],
+                    "y": [round(ax_y.x, 2), round(ax_y.y, 2), round(ax_y.z, 2)],
+                    "z": [round(ax_z.x, 2), round(ax_z.y, 2), round(ax_z.z, 2)],
+                },
             }
         )
 
     profile = {
         "armature": armature_obj.name,
+        "armature_scale": [round(s, 3) for s in armature_obj.scale],
         "bone_count": len(bones_data),
         "bones": bones_data,
     }
@@ -68,6 +94,9 @@ def load_clip_from_file(script_path: Path) -> AnimClip:
     """Load and execute a clip Python script defining `build(rig)`."""
     if not script_path.exists():
         raise FileNotFoundError(f"Clip script not found: {script_path}")
+
+    # Ensure newly added styles/DSL helpers are picked up without restarting Blender
+    reload_core_modules()
 
     spec = importlib.util.spec_from_file_location("animforge_user_clip", str(script_path))
     if spec is None or spec.loader is None:
@@ -212,3 +241,164 @@ def apply_clip_to_armature(
     _apply_interpolation(action, slot, clip)
     scene.frame_set(clip.start_frame)
     return applied_bones, missing_bones
+
+
+def list_armature_actions(armature_obj: bpy.types.Object) -> List[str]:
+    """Return sorted action names available on the armature's NLA tracks or Blender data."""
+    names: List[str] = []
+    seen = set()
+    ad = armature_obj.animation_data
+    if ad is not None:
+        for track in ad.nla_tracks:
+            for strip in track.strips:
+                if strip.action and strip.action.name not in seen:
+                    seen.add(strip.action.name)
+                    names.append(strip.action.name)
+        if ad.action and ad.action.name not in seen:
+            seen.add(ad.action.name)
+            names.append(ad.action.name)
+    for act in bpy.data.actions:
+        if act.name not in seen:
+            seen.add(act.name)
+            names.append(act.name)
+    return names
+
+
+def switch_active_action(
+    context: bpy.types.Context,
+    armature_obj: bpy.types.Object,
+    action_name: str,
+) -> Tuple[int, int]:
+    """Switch the active Slotted Action on `armature_obj` and sync scene frame range."""
+    action = bpy.data.actions.get(action_name)
+    if action is None:
+        raise ValueError(f"Action '{action_name}' not found")
+
+    if armature_obj.animation_data is None:
+        armature_obj.animation_data_create()
+
+    reset_armature_pose(armature_obj)
+    armature_obj.animation_data.action = action
+
+    slot = None
+    for existing in action.slots:
+        if existing.target_id_type == "OBJECT":
+            slot = existing
+            break
+    if slot is None:
+        slot = action.slots.new(id_type="OBJECT", name=armature_obj.name)
+    armature_obj.animation_data.action_slot = slot
+
+    # Prefer NLA strip bounds if present (preserves exact loop end_frame without closing key)
+    start_f, end_f = 1, 24
+    found_nla = False
+    for track in armature_obj.animation_data.nla_tracks:
+        for strip in track.strips:
+            if strip.action == action:
+                start_f = int(round(strip.action_frame_start))
+                end_f = int(round(strip.action_frame_end))
+                found_nla = True
+                break
+        if found_nla:
+            break
+
+    if not found_nla:
+        f_start, f_end = action.frame_range
+        start_f = int(round(f_start))
+        end_f = max(start_f, int(round(f_end)))
+
+    context.scene.frame_start = start_f
+    context.scene.frame_end = end_f
+    context.scene.frame_set(start_f)
+    return start_f, end_f
+
+
+def batch_apply_folder_to_nla(
+    context: bpy.types.Context,
+    armature_obj: bpy.types.Object,
+    folder_path: Path,
+    reset_pose: bool = True,
+) -> Tuple[List[str], Dict[str, List[str]]]:
+    """Apply all `*.py` clip scripts in `folder_path` and push each onto a clean NLA track.
+
+    Returns (applied_clip_names, missing_bones_by_clip).
+    """
+    if not folder_path.exists() or not folder_path.is_dir():
+        raise FileNotFoundError(f"Clips folder not found: {folder_path}")
+
+    scripts = sorted(p for p in folder_path.glob("*.py") if not p.name.startswith("_"))
+    if not scripts:
+        raise FileNotFoundError(f"No .py clip scripts found in: {folder_path}")
+
+    if armature_obj.animation_data is None:
+        armature_obj.animation_data_create()
+
+    # Replace existing NLA tracks cleanly
+    while len(armature_obj.animation_data.nla_tracks) > 0:
+        armature_obj.animation_data.nla_tracks.remove(armature_obj.animation_data.nla_tracks[0])
+
+    applied_names: List[str] = []
+    missing_map: Dict[str, List[str]] = {}
+
+    for script in scripts:
+        clip = load_clip_from_file(script)
+        _, missing = apply_clip_to_armature(context, armature_obj, clip, reset_pose=reset_pose)
+        if missing:
+            missing_map[clip.name] = missing
+
+        act = armature_obj.animation_data.action
+        act.use_fake_user = True
+
+        track = armature_obj.animation_data.nla_tracks.new()
+        track.name = clip.name
+        strip = track.strips.new(clip.name, clip.start_frame, act)
+        strip.action_frame_start = clip.start_frame
+        strip.action_frame_end = clip.end_frame
+        strip.frame_end = clip.end_frame
+        track.mute = True  # Muted for clean single-action preview; unmuted automatically on GLB export
+        applied_names.append(clip.name)
+
+    if applied_names:
+        first_preview = "idle_shamble" if "idle_shamble" in applied_names else applied_names[0]
+        switch_active_action(context, armature_obj, first_preview)
+
+    return applied_names, missing_map
+
+
+def export_game_glb(
+    context: bpy.types.Context,
+    armature_obj: bpy.types.Object,
+    out_path: Path,
+) -> Path:
+    """Export scene/armature to `.glb` with ALL NLA Tracks cleanly unmuted for Godot/Unity."""
+    ad = armature_obj.animation_data
+    if ad is None or len(ad.nla_tracks) == 0:
+        raise RuntimeError("No NLA tracks found on Armature. Run 'Batch Apply -> NLA' first.")
+
+    prev_action = ad.action
+    prev_slot = getattr(ad, "action_slot", None)
+    prev_mutes = [t.mute for t in ad.nla_tracks]
+
+    try:
+        for t in ad.nla_tracks:
+            t.mute = False
+        ad.action = None
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        bpy.ops.export_scene.gltf(
+            filepath=str(out_path),
+            export_format="GLB",
+            export_animations=True,
+            export_animation_mode="NLA_TRACKS",
+            export_nla_strips=True,
+            export_nla_strips_merged_animation_name="Animation",
+            export_bake_animation=False,
+        )
+    finally:
+        for t, was_muted in zip(ad.nla_tracks, prev_mutes):
+            t.mute = was_muted
+        ad.action = prev_action
+        if prev_action is not None and prev_slot is not None:
+            ad.action_slot = prev_slot
+
+    return out_path

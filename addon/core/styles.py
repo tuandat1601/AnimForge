@@ -3,9 +3,10 @@
 Pure Python data definitions (zero bpy dependency).
 Presets encode timing, anticipation, overshoot, and snap behavior inspired by
 different animation styles:
-- neutral: Clean, predictable keyframing with no automatic anticipation/overshoot.
-- kotte:   Snappy Comedy (1-3 frame snaps, deadpan holds, punchy pops).
-- gibbson: Cinematic Stylized Action (anticipation, overshoot, settle, overlap).
+- neutral:      Clean, predictable keyframing with no automatic anticipation/overshoot.
+- kotte:        Snappy Comedy (1-3 frame snaps, deadpan holds, punchy pops).
+- kotte_horror: Creepy-Goofy Horror (Lethal Company / R.E.P.O. — rubbery exaggeration + sudden uncanny snaps & holds).
+- gibbson:      Cinematic Stylized Action (anticipation, overshoot, settle, overlap).
 """
 
 from dataclasses import dataclass
@@ -43,6 +44,15 @@ STYLES: Dict[str, StylePreset] = {
         anticipation=0.0,
         overshoot=0.08,
         exaggeration=1.15,
+    ),
+    "kotte_horror": StylePreset(
+        name="kotte_horror",
+        interp="BEZIER",
+        transition_frames=4,
+        snap_frames=2,
+        anticipation=0.10,
+        overshoot=0.14,
+        exaggeration=1.25,
     ),
     "gibbson": StylePreset(
         name="gibbson",

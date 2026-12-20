@@ -309,3 +309,38 @@ class Rig:
             self.key(bone, frame, rot=(rot[0], rot[1], rot[2]))
 
         return self
+
+    def stance(
+        self,
+        frame: int,
+        knee_deg: float = 14.0,
+        leg_len: float = 0.80,
+        spine_bone: str = "spine",
+        thigh_l: str = "thigh.L",
+        shin_l: str = "shin.L",
+        foot_l: str = "foot.L",
+        thigh_r: str = "thigh.R",
+        shin_r: str = "shin.R",
+        foot_r: str = "foot.R",
+        spine_tilt_ratio: float = 0.25,
+        interp: Optional[str] = None,
+    ) -> "Rig":
+        """Place an FK humanoid rig in a grounded standing/crouching stance.
+
+        Keeps `spine` rotation at (0, 0, 0) so child legs never swing sideways
+        or float, bends both knees symmetrically (`thigh=-a`, `shin=+2a`,
+        `foot=-a`), and drops `spine` vertically by `leg_len * (1 - cos(a))`
+        so feet stay planted on the floor.
+        """
+        a = abs(float(knee_deg))
+        drop = float(leg_len) * (1.0 - math.cos(math.radians(a)))
+        # Account for slight rest tilt of Rigify pelvis bone (local Y vs Z)
+        dy = -drop
+        dz = -drop * float(spine_tilt_ratio)
+
+        self.key(spine_bone, frame, rot=(0.0, 0.0, 0.0), loc=(0.0, dy, dz), interp=interp)
+        for th, sh, ft in ((thigh_l, shin_l, foot_l), (thigh_r, shin_r, foot_r)):
+            self.key(th, frame, rot=(-a, 0.0, 0.0), interp=interp)
+            self.key(sh, frame, rot=(2.0 * a, 0.0, 0.0), interp=interp)
+            self.key(ft, frame, rot=(-a, 0.0, 0.0), interp=interp)
+        return self

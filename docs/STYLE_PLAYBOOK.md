@@ -58,7 +58,18 @@ Tài liệu này phân tích 2 phong cách animation tham chiếu (**Kotte Anima
 
 ---
 
-## 4. Style Hybrid (Kết hợp cho nhân vật hoạt hình hài)
+## 4. Style Hybrid & Biến thể Kinh dị (`style="kotte_horror"`)
+
+### A. Kotte Horror (`style="kotte_horror"` — Creepy-Goofy / Uncanny Comedy)
+Tham chiếu: *Lethal Company*, *R.E.P.O.*, *Content Warning* pha *Kotte Animation*.
+- **Bản chất**: Giữ nền chuyển động **dẻo, biên độ lố (`1.25x`)** và **tương phản gắt (`snap` 2f + `hold` đơ)** của `kotte`, nhưng dùng để tạo cảm giác **rợn bất ngờ / mất kiểm soát** thay vì dễ thương.
+- **Công thức cho AI**:
+  1. **Tư thế bất đối xứng (Asymmetry)**: Vai lệch, đầu nghiêng gãy góc, một tay rũ dài hơn tay kia.
+  2. **Idle / Walk**: Nền `BEZIER` lảo đảo, thỉnh thoảng chèn **cú giật cổ/đầu `snap` 2f** rồi **đứng hình `hold`** nhìn chằm chằm.
+  3. **Chase / Attack**: Đổ thân cực mạnh về trước, vung tay lố biên độ có `overshoot=0.14`, thêm **scale pop nhẹ (`1.08–1.16x`)** ở đầu/ngực đúng frame cắn/cào để tăng cảm giác giật mình.
+  4. **Hit / Panic**: Phản ứng giật ngửa trong 2 frame + `shake` cục bộ tần số cao (`freq=2`).
+
+### B. Style Hybrid (Kết hợp cho nhân vật hoạt hình hài)
 
 Rất hợp cho game indie / phim ngắn hài có cốt truyện:
 - **Di chuyển / đi đứng / tương tác bình thường**: Dùng nền **Gibbson** (có trọng lượng, có overlap, nhìn chuyên nghiệp).

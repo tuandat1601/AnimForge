@@ -344,3 +344,41 @@ class Rig:
             self.key(sh, frame, rot=(2.0 * a, 0.0, 0.0), interp=interp)
             self.key(ft, frame, rot=(-a, 0.0, 0.0), interp=interp)
         return self
+
+    def hand_pose(
+        self,
+        side: str,
+        pose: str = "fist",
+        frame: int = 1,
+        interp: Optional[str] = None,
+    ) -> "Rig":
+        """Apply a reusable Rigify finger pose (`fist`, `open`, `claw`, `relaxed`).
+
+        `side` can be `"L"`, `"R"`, or `"BOTH"`.
+        """
+        key = pose.strip().lower()
+        presets = {
+            "open":    (0.0,  0.0,  0.0,   0.0,  0.0),
+            "relaxed": (18.0, 22.0, 16.0, 12.0, 14.0),
+            "claw":    (35.0, 68.0, 52.0, 28.0, 32.0),
+            "fist":    (78.0, 92.0, 74.0, 48.0, 52.0),
+        }
+        if key not in presets:
+            raise ValueError(f"Unknown hand_pose '{pose}'. Valid: {', '.join(sorted(presets))}")
+
+        c1, c2, c3, t1, t2 = presets[key]
+        s_up = side.strip().upper()
+        sides = ("L", "R") if s_up == "BOTH" else (s_up,)
+        fingers = ("f_index", "f_middle", "f_ring", "f_pinky")
+
+        for s in sides:
+            for fg in fingers:
+                self.key(f"{fg}.01.{s}", frame, rot=(c1, 0.0, 0.0), interp=interp)
+                self.key(f"{fg}.02.{s}", frame, rot=(c2, 0.0, 0.0), interp=interp)
+                self.key(f"{fg}.03.{s}", frame, rot=(c3, 0.0, 0.0), interp=interp)
+            # Thumb curls inward into palm on Z (+Z for L, -Z for R) + bends down on +X
+            z_sign = 1.0 if s == "L" else -1.0
+            self.key(f"thumb.01.{s}", frame, rot=(t1 * 0.5, 0.0, t1 * z_sign), interp=interp)
+            self.key(f"thumb.02.{s}", frame, rot=(t2, 0.0, 0.0), interp=interp)
+            self.key(f"thumb.03.{s}", frame, rot=(t2 * 0.8, 0.0, 0.0), interp=interp)
+        return self

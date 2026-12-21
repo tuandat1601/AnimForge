@@ -3,7 +3,7 @@
 Zero bpy dependency. Used by stage scripts defining `def build_stage(stage):`.
 """
 
-from typing import Optional
+from typing import List, Optional, Union
 
 from .stage_ir import (
     CameraShakeSpec,
@@ -106,11 +106,12 @@ class Stage:
         offset: Vec3 = (0.0, -3.5, 1.4),
         target_offset: Vec3 = (0.0, 0.0, 1.2),
         dof_fstop: Optional[float] = None,
-        target: Optional[str] = None,
+        target: Optional[Union[str, List[str]]] = None,
         bone: Optional[str] = None,
         follow: bool = False,
     ) -> CameraBuilder:
-        """Add a camera cut starting at `frame_start`, positioned relative to target."""
+        """Add a camera cut starting at `frame_start`, positioned relative to target (or multi-actor list)."""
+        tgt = list(target) if isinstance(target, (list, tuple)) else target
         shot = CameraShot(
             name=name,
             frame_start=int(frame_start),
@@ -118,7 +119,7 @@ class Stage:
             offset=offset,
             target_offset=target_offset,
             dof_fstop=dof_fstop,
-            target=target,
+            target=tgt,
             bone=bone,
             follow=bool(follow),
         )

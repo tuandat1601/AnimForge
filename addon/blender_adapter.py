@@ -389,10 +389,9 @@ def export_game_glb(
             filepath=str(out_path),
             export_format="GLB",
             export_animations=True,
-            export_animation_mode="NLA_TRACKS",
-            export_nla_strips=True,
-            export_nla_strips_merged_animation_name="Animation",
-            export_bake_animation=False,
+            export_animation_mode="ACTIONS",
+            export_bake_animation=True,
+            export_force_sampling=True,
         )
     finally:
         for t, was_muted in zip(ad.nla_tracks, prev_mutes):

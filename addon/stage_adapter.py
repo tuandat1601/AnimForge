@@ -217,8 +217,28 @@ def _build_camera(
     cam_obj = bpy.data.objects.new(name=f"AF_{shot.name}", object_data=cam_data)
     col.objects.link(cam_obj)
 
-    # Resolve per-camera target object (falls back to stage default target)
-    cam_target = bpy.data.objects.get(shot.target) if shot.target else default_target
+    # Resolve per-camera target: supports a single object name OR a multi-actor list
+    # (creating a live midpoint Empty that automatically frames all listed actors!)
+    cam_target = default_target
+    if isinstance(shot.target, list) and shot.target:
+        objs = [bpy.data.objects.get(n) for n in shot.target]
+        objs = [o for o in objs if o is not None]
+        if len(objs) == 1:
+            cam_target = objs[0]
+        elif len(objs) >= 2:
+            mid = bpy.data.objects.new(name=f"AF_Mid_{shot.name}", object_data=None)
+            mid.empty_display_size = 0.25
+            mid.empty_display_type = "SPHERE"
+            col.objects.link(mid)
+            for idx, target_o in enumerate(objs):
+                con = mid.constraints.new(type="COPY_LOCATION")
+                con.target = target_o
+                con.use_offset = False
+                # Sequential weights 1/1, 1/2, 1/3... compute exact dynamic average!
+                con.influence = 1.0 / float(idx + 1)
+            cam_target = mid
+    elif isinstance(shot.target, str) and shot.target:
+        cam_target = bpy.data.objects.get(shot.target) or default_target
 
     # If follow=True and we have a target object, parent camera to a follow rig
     # so shake and dolly operate cleanly in local offset space while following!

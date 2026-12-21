@@ -6,7 +6,7 @@ who only need rig animation never have to use Stage.
 """
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 Vec3 = Tuple[float, float, float]
 ColorRGB = Tuple[float, float, float]
@@ -52,7 +52,7 @@ class CameraShot:
     offset: Vec3 = (0.0, -3.5, 1.4)
     target_offset: Vec3 = (0.0, 0.0, 1.2)
     dof_fstop: Optional[float] = None
-    target: Optional[str] = None     # Optional per-camera target object name
+    target: Optional[Union[str, List[str]]] = None  # Single object or multi-actor list for auto-framing
     bone: Optional[str] = None       # Optional bone subtarget on target Armature
     follow: bool = False             # If True, camera moves along with target object
     shakes: List[CameraShakeSpec] = field(default_factory=list)

@@ -14,11 +14,13 @@ QUICK CHEATSHEET (AnimForge v0.5 — Character Spatial Frame + FK/IK)
    - "kotte_horror" : Snappy horror jolts, erratic twitch, heavy slams
    - "gibbson"      : Fluid cinematic arcs, anticipation + overlap
 
-2. GROUNDING & SPATIAL IK ANCHORS (Physics-aware pinning — never floats or slides):
+2. HYBRID FK/IK & GROUNDING (Proportion-invariant across ANY limb length):
    - `rig.ground("L"|"R"|"BOTH", start_f, end_f, anchor="FLOOR_L")`
-     Pins foot flat on Z=0 across `[start_f, end_f]` (CONSTANT hold + `AF_GROUND_ROT` sole lock).
+     Auto-enables IK + flat-foot lock (`AF_GROUND_ROT`) on Z=0 across `[start_f, end_f]`,
+     and auto-releases to pure FK rotation outside grounded spans (zero pole flip!).
+   - Arms automatically run in pure FK rotation (`AF_IK=0.0`) unless `IK_Hand.L/R` is keyed.
    - `rig.airborne(start_f, end_f)`  # Explicit jump/fly span where both feet may leave floor
-   - `rig.shift_weight(frame, to="L"|"R"|"CENTER", crouch=0.06)`  # Moves pelvis only, never IK_Foot
+   - `rig.shift_weight(frame, to="L"|"R"|"CENTER", crouch=0.10)`  # Scales by `leg_length`, never moves IK_Foot
    - `rig.ik_to(ik_bone, frame, anchor, offset=(fwd, right, up))`
    - IK Bones : "IK_Foot.L", "IK_Foot.R", "IK_Hand.L", "IK_Hand.R"
    - Feet     : "FLOOR_CENTER", "FLOOR_L", "FLOOR_R",

@@ -128,3 +128,12 @@ def build(rig):
 - `RigSpace` ([rig_space.py](file:///Users/tuandat/Documents/projects/animforge/addon/core/rig_space.py)) lưu bảng `ANATOMICAL_LIMITS` cho toàn bộ cơ thể (cột sống, cổ, đầu, mắt, miệng/hàm, xương đòn, vai, khuỷu, cổ tay, 3 đốt ngón tay, ngón cái, hông, gối, cổ chân, ngón chân) và xuất kèm vào `rig_profile.json` (`joint_limits`).
 - `rig.bend(..., clamp=True)` mặc định tự clamp vào biên độ giải phẫu (`1.0x` cho `neutral`/`gibbson`, `1.35x` cho `kotte`/`kotte_horror`, luôn giữ sàn `0°` chống gập ngược gối/khuỷu/ngón tay).
 - `ik_adapter.setup_humanoid_ik()` khóa cả 1-DOF hinge trên `shin`/`forearm` lẫn giới hạn cầu trên `thigh`/`upper_arm` để chặn lỗi vặn ngược đùi/vai 180° (*pole flip*).
+
+
+---
+
+## 7. Chuẩn Hybrid FK Rotation + IK Điểm Tì (Proportion-Invariant)
+
+- **Mặc định dùng FK Rotation (`rig.bend(...)`) cho chuyển động tự do:** cánh tay không bám đồ (múa, đi, vung, đánh) và chân khi rời đất (đá, *Passé*, *Arabesque*, nhảy). Khi không key `IK_Hand`, adapter tự động đặt `AF_IK = 0.0` cho tay → bất biến 100% với mọi tỷ lệ cơ thể (tay dài, chân dài, cổ dài, chibi), luôn vẽ vòng cung tự nhiên và ăn trực tiếp `ANATOMICAL_LIMITS`.
+- **Chỉ bật IK tọa độ (`AF_IK = 1.0`) khi có điểm tì:** khai báo `rig.ground("L"|"R"|"BOTH", start_f, end_f)` cho chân trụ → adapter tự động bật `AF_IK = 1.0` + `AF_GROUND_ROT = 1.0` (lòng bàn chân áp phẳng `Z=0`), và tự nhả về `0.0` (FK thuần) ngay khi chân rời sàn.
+- Dùng `rig.shift_weight(frame, to=..., crouch=...)` (tính theo `leg_length` thực tế) để dồn trọng tâm và hạ hông.

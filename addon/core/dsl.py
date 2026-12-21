@@ -462,9 +462,10 @@ class Rig:
             lean_fwd: Optional slight forward pelvis shift in `arm_length` units.
         """
         pelvis = self.space.bone_for("pelvis") if self.space else "spine"
-        h = self.space.frame.height if self.space else 1.75
+        leg_len = self.space.frame.leg_length if self.space else 0.80
         sw = self.space.frame.shoulder_width if self.space else 0.40
-        drop = -max(0.0, min(0.30, float(crouch))) * h
+        # Scale crouch drop by real `leg_length` (immune to long-neck / tall-torso models)
+        drop = -max(0.0, min(0.45, float(crouch))) * leg_len
         side_key = to.strip().upper()
         # In Rigify pelvis local space: +X is character's left, -X is character's right, +Y is up
         lat = 0.0

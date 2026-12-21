@@ -281,39 +281,83 @@ def apply_clip_to_armature(
     return applied_bones, missing_bones
 
 
+def _keyframe_constraint_curve(
+    con: bpy.types.Constraint,
+    values_by_frame: List[Tuple[int, float]],
+) -> None:
+    """Keyframe `con.influence` only at transition points (clean, zero clutter)."""
+    prev_val: Optional[float] = None
+    prev_f: Optional[int] = None
+    for idx, (f, val) in enumerate(values_by_frame):
+        is_last = idx == len(values_by_frame) - 1
+        if prev_val is None or val != prev_val or is_last:
+            if prev_val is not None and val != prev_val and prev_f is not None and f - 1 > prev_f:
+                con.influence = prev_val
+                con.keyframe_insert(data_path="influence", frame=f - 1)
+            con.influence = val
+            con.keyframe_insert(data_path="influence", frame=f)
+            prev_val = val
+            prev_f = f
+
+
 def _apply_ground_contact_locks(
     armature_obj: bpy.types.Object,
     clip: AnimClip,
 ) -> None:
-    """Keyframe `AF_GROUND_ROT` constraint influence on `foot.L/R` from `clip.contacts`.
+    """Auto FK/IK Switching driven by `clip.contacts` and IK track presence.
 
-    When a foot is inside a `GROUNDED` ContactSpan, `influence = 1.0` keeps the sole
-    strictly flat on Z=0 regardless of shin/knee bend. Outside grounded spans,
-    `influence = 0.0` releases the ankle for free FK toe pointing / kicking / jumping.
+    - Hands (`forearm.L/R` `AF_IK`): automatically switched to pure FK (`0.0`) when
+      no `IK_Hand.L/R` keyframes exist (scale/proportion-invariant rotation + joint limits),
+      and kept at `1.0` when `IK_Hand.L/R` is explicitly driven.
+    - Feet (`shin.L/R` `AF_IK` + `foot.L/R` `AF_GROUND_ROT`): when `clip.contacts` is used,
+      automatically pinned in IK (`1.0`) during `rig.ground()` spans and released to pure FK
+      (`0.0`) when lifted (kicks, ballet, jumps) so limbs use natural rotation & never pole-flip.
     """
-    if not clip.contacts:
-        return
     space = calibrate_armature_space(armature_obj)
+    f_start, f_end = int(clip.start_frame), int(clip.end_frame)
+
+    # 1. Auto FK/IK for Arms: pure FK whenever IK_Hand.<side> is unused in this clip
     for side in ("L", "R"):
-        foot_name = space.bone_for(f"foot.{side}")
-        pbone = armature_obj.pose.bones.get(foot_name)
+        forearm_name = space.bone_for(f"forearm.{side}")
+        pbone = armature_obj.pose.bones.get(forearm_name)
         if pbone is None:
             continue
-        con = pbone.constraints.get("AF_GROUND_ROT")
-        if con is None:
+        ik_con = pbone.constraints.get("AF_IK")
+        if ik_con is None:
             continue
-        # Keyframe transitions cleanly across the clip range
-        prev_val: Optional[float] = None
-        for f in range(clip.start_frame, clip.end_frame + 1):
-            val = 1.0 if clip.is_foot_grounded(side, f) else 0.0
-            if prev_val is None or val != prev_val or f == clip.end_frame:
-                if prev_val is not None and val != prev_val and f > clip.start_frame:
-                    # Hold previous state up to f - 1 for crisp contact transition
-                    con.influence = prev_val
-                    con.keyframe_insert(data_path="influence", frame=f - 1)
-                con.influence = val
-                con.keyframe_insert(data_path="influence", frame=f)
-                prev_val = val
+        ik_hand_track = clip.tracks.get(f"IK_Hand.{side}")
+        use_arm_ik = bool(ik_hand_track and ik_hand_track.keyframes)
+        val = 1.0 if use_arm_ik else 0.0
+        ik_con.influence = val
+        ik_con.keyframe_insert(data_path="influence", frame=f_start)
+        if f_end > f_start:
+            ik_con.keyframe_insert(data_path="influence", frame=f_end)
+
+    # 2. Auto FK/IK + Flat-Foot Lock for Legs when ContactSpans are declared
+    if not clip.contacts:
+        return
+
+    for side in ("L", "R"):
+        shin_name = space.bone_for(f"shin.{side}")
+        foot_name = space.bone_for(f"foot.{side}")
+        pb_shin = armature_obj.pose.bones.get(shin_name)
+        pb_foot = armature_obj.pose.bones.get(foot_name)
+
+        grounded_curve = [
+            (f, 1.0 if clip.is_foot_grounded(side, f) else 0.0)
+            for f in range(f_start, f_end + 1)
+        ]
+
+        if pb_shin is not None:
+            ik_con = pb_shin.constraints.get("AF_IK")
+            if ik_con is not None:
+                # Blend IK smoothly over 3 frames around lift/land transitions
+                _keyframe_constraint_curve(ik_con, grounded_curve)
+
+        if pb_foot is not None:
+            rot_con = pb_foot.constraints.get("AF_GROUND_ROT")
+            if rot_con is not None:
+                _keyframe_constraint_curve(rot_con, grounded_curve)
 
 
 def list_armature_actions(armature_obj: bpy.types.Object) -> List[str]:

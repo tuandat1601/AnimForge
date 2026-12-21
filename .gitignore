@@ -19,3 +19,6 @@ build/
 .DS_Store
 .vscode/
 .idea/
+
+# Temporary preview renders
+workspace/_preview/

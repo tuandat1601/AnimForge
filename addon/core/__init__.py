@@ -4,6 +4,14 @@ from .dsl import Rig
 from .fx_dsl import FX
 from .fx_ir import FxEvent, FxSpec
 from .ir import AnimClip, BoneTrack, Keyframe
+from .rig_space import (
+    DEFAULT_ANCHORS,
+    CharacterFrame,
+    RestPoseInfo,
+    RigSpace,
+    calibrate_rig_space,
+    detect_semantic_bones,
+)
 from .shot_dsl import ActorBuilder, PropBuilder, Shot
 from .shot_ir import (
     ActorTrackSpec,
@@ -30,6 +38,12 @@ __all__ = [
     "BoneTrack",
     "Keyframe",
     "Rig",
+    "CharacterFrame",
+    "RestPoseInfo",
+    "RigSpace",
+    "DEFAULT_ANCHORS",
+    "calibrate_rig_space",
+    "detect_semantic_bones",
     "STYLES",
     "StylePreset",
     "get_style",

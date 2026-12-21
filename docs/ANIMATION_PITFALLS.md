@@ -57,9 +57,30 @@ Tài liệu ghi lại toàn bộ các lỗi thực chiến đã gặp khi làm a
 
 ---
 
-## 6. Checklist khi đưa `.glb` vào Godot 4
+## 6. Xương IK target bị tráo trục `Y/Z` (đấm tới trước lại giật lùi hoặc tụt xuống đất)
+- **Triệu chứng**: Gán `loc` trên xương `IK_Hand`/`IK_Foot` theo tọa độ Armature `(dx, dy, dz)` nhưng tay/chân lại di chuyển sai trục (`dy` biến thành `Z`, `dz` biến thành `-Y`).
+- **Nguyên nhân**: Trong Blender, trục cục bộ **`+Y` của xương luôn hướng từ `head → tail`**. Nếu tạo xương IK chỉ thẳng lên `+Z` (`tail = head + (0, 0, L), roll=0`), hệ trục cục bộ của xương bị xoay 90° so với Armature (`local Y = Armature Z`, `local Z = Armature -Y`).
+- **Cách phòng tránh (Đã fix ở v0.5)**:
+  - Khi tạo xương `IK_*` / `Pole_*` trong Edit Mode, luôn đặt **`tail = head + (0, +L, 0)`** với **`roll = 0.0`** để trục cục bộ `(X, Y, Z)` trùng khít 100% với Armature `(X, Y, Z)`.
+  - Với rig import từ `.glb`, đo độ dài tay/chân theo khoảng cách khớp **`head → head`** (`upper_arm.head → forearm.head → hand.head`) thay vì tin vào `bone.length` do glTF importer tự sinh.
+
+---
+
+## 7. Checklist khi đưa `.glb` vào Godot 4
 - [ ] Mở **Advanced Import Settings** của `.glb` → bật **Loop Mode: Linear** cho các clip lặp (`idle_*`, `walk_*`, `chase_*`, `claw_gate`).
 - [ ] Tắt Loop cho các clip one-shot (`claw_l`, `claw_r`, `grab_bite`, `hit_stagger`, `death`).
 - [ ] Với `death`: đảm bảo `AnimationTree` **không** tự chuyển ngược về `idle` sau khi chạy xong frame cuối.
 - [ ] Kiểm tra `scale` keyframes (ở style `kotte` / `kotte_horror`): nếu gắn `BoneAttachment3D` làm hitbox lên đầu/ngực mà không muốn hitbox phình theo, tách hitbox lên node cha hoặc bỏ `scale` trên xương đó.
 - [ ] Kiểm tra lại số lượng animation trong `AnimationPlayer` khớp đúng danh sách NLA Track đã xuất.
+
+
+---
+
+## 6. Lỗi IK ghi đè FK, Pole Flip & Quên soi Frame chuyển tiếp
+
+- **Sai lầm / Triệu chứng 1:** Viết clip dùng FK (`rig.bend("upper_arm.L", ...)`) nhưng lên Blender tay/chân vẫn cứng đơ T-pose.
+  → **Quy tắc đúng:** Nếu Armature đã bấm `Setup IK` (`AF_IK` constraint `influence = 1.0`), IK sẽ ghi đè 100% FK trên 4 chi. Phải dùng `rig.ik_to()` / `rig.ik_pos()` cho `IK_Hand.L/R`, `IK_Foot.L/R` (hoặc tắt `AF_IK` influence về `0.0` nếu muốn pure FK).
+- **Sai lầm / Triệu chứng 2:** Đầu gối bị gập ngược như chân chim ở frame chuyển tiếp khi chân đi từ phía trước (*Passé*) vòng ra phía sau (*Arabesque*), dù `shin` đã khóa `0..145°`.
+  → **Quy tắc đúng:** (1) Luôn đảm bảo `thigh.L/R` và `upper_arm.L/R` có giới hạn IK twist (`±45°` cho hông) bằng `ik_adapter.setup_humanoid_ik()`, và (2) Luôn thêm **1 keyframe trung gian quét vòng cung (arc)** thay vì để IK nội suy đường thẳng cắt ngang qua trục hông/pole.
+- **Sai lầm / Triệu chứng 3:** Chỉ chụp preview 4 key pose chính (`F01, F20, F48, F78`) nên bỏ sót lỗi gãy khớp ở frame chuyển tiếp (`F64, F72`).
+  → **Quy tắc đúng:** Chạy `python3 cli.py preview` chụp **cả key pose lẫn các frame chuyển tiếp giữa 2 pose lớn**, tự `read_file` ảnh kiểm tra khớp gối, cổ chân, cổ tay và mặt sàn `Z=0` trước khi báo hoàn tất.

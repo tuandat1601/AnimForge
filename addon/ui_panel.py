@@ -9,6 +9,8 @@ from bpy.types import Operator, Panel, PropertyGroup
 
 from . import blender_adapter as adapter
 from . import fx_adapter
+from . import ik_adapter
+from . import preview_adapter
 from . import shot_adapter
 from . import stage_adapter
 
@@ -76,7 +78,8 @@ def _hot_reload_timer() -> Optional[float]:
                 armature = adapter.get_active_armature(bpy.context)
                 if armature is not None:
                     try:
-                        clip = adapter.load_clip_from_file(path)
+                        rig_space = adapter.calibrate_armature_space(armature)
+                        clip = adapter.load_clip_from_file(path, rig_space=rig_space)
                         adapter.apply_clip_to_armature(
                             bpy.context,
                             armature,
@@ -211,7 +214,8 @@ class ANIMFORGE_OT_apply_clip(Operator):
             return {"CANCELLED"}
 
         try:
-            clip = adapter.load_clip_from_file(Path(clip_path_str))
+            rig_space = adapter.calibrate_armature_space(armature)
+            clip = adapter.load_clip_from_file(Path(clip_path_str), rig_space=rig_space)
             applied, missing = adapter.apply_clip_to_armature(
                 context,
                 armature,
@@ -502,6 +506,87 @@ class ANIMFORGE_OT_export_glb(Operator):
         return {"FINISHED"}
 
 
+class ANIMFORGE_OT_toggle_frame(Operator):
+    bl_idname = "animforge.toggle_frame"
+    bl_label = "Toggle Frame Gizmo"
+    bl_description = "Show or hide the calibrated Character Space bounding frame & spatial anchors"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        if armature is None:
+            self.report({"ERROR"}, "Select an Armature first.")
+            return {"CANCELLED"}
+        try:
+            shown = adapter.toggle_character_frame_gizmo(context, armature)
+        except Exception as exc:
+            self.report({"ERROR"}, f"Frame gizmo failed: {exc}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Character Frame Gizmo ON" if shown else "Character Frame Gizmo OFF")
+        return {"FINISHED"}
+
+
+class ANIMFORGE_OT_setup_ik(Operator):
+    bl_idname = "animforge.setup_ik"
+    bl_label = "Setup IK"
+    bl_description = "Attach auto-calibrated 4-limb IK & Pole targets using CharacterFrame"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        if armature is None:
+            self.report({"ERROR"}, "Select an Armature first.")
+            return {"CANCELLED"}
+        try:
+            configured = ik_adapter.setup_humanoid_ik(context, armature)
+        except Exception as exc:
+            self.report({"ERROR"}, f"Setup IK failed: {exc}")
+            return {"CANCELLED"}
+        if not configured:
+            self.report({"WARNING"}, "No humanoid limbs detected for IK.")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"IK ready: {', '.join(configured)}")
+        return {"FINISHED"}
+
+
+class ANIMFORGE_OT_render_preview(Operator):
+    bl_idname = "animforge.render_preview"
+    bl_label = "Render Preview"
+    bl_description = "Render a fast 2x2 Workbench contact sheet (4 keyframes or 4 angles) for visual check"
+    bl_options = {"REGISTER"}
+
+    mode: StringProperty(name="Mode", default="anim")
+
+    def execute(self, context):
+        armature = adapter.get_active_armature(context)
+        settings = context.scene.animforge
+        ws_str = bpy.path.abspath(settings.workspace_dir).strip()
+        ws_dir = Path(ws_str) if ws_str else Path(__file__).resolve().parent.parent / "workspace"
+
+        stem = "preview"
+        if armature is not None:
+            ad = armature.animation_data
+            if ad and ad.action:
+                stem = ad.action.name
+            else:
+                stem = armature.name
+
+        out_path = ws_dir / "_preview" / f"{stem}_{self.mode}.png"
+        try:
+            info = preview_adapter.render_preview_sheet(
+                context,
+                out_path=out_path,
+                armature_obj=armature,
+                mode=self.mode,
+            )
+        except Exception as exc:
+            self.report({"ERROR"}, f"Preview render failed: {exc}")
+            return {"CANCELLED"}
+
+        self.report({"INFO"}, f"Preview saved: {Path(info['preview_path']).name}")
+        return {"FINISHED"}
+
+
 class ANIMFORGE_PT_main(Panel):
     bl_label = "AnimForge"
     bl_idname = "ANIMFORGE_PT_main"
@@ -526,7 +611,10 @@ class ANIMFORGE_PT_main(Panel):
         hdr.operator("animforge.reload_core", text="", icon="FILE_REFRESH")
 
         layout.prop(settings, "workspace_dir")
-        layout.operator("animforge.export_rig", icon="EXPORT")
+        row_rig = layout.row(align=True)
+        row_rig.operator("animforge.export_rig", icon="EXPORT")
+        row_rig.operator("animforge.toggle_frame", text="Frame", icon="ORIENTATION_LOCAL")
+        row_rig.operator("animforge.setup_ik", text="Setup IK", icon="CON_KINEMATIC")
 
         layout.separator()
 
@@ -535,6 +623,11 @@ class ANIMFORGE_PT_main(Panel):
         row.prop(settings, "reset_pose")
         row.prop(settings, "auto_reload")
         layout.operator("animforge.apply_clip", icon="PLAY")
+        prev_row = layout.row(align=True)
+        op_anim = prev_row.operator("animforge.render_preview", text="Preview 4F", icon="RENDER_STILL")
+        op_anim.mode = "anim"
+        op_turn = prev_row.operator("animforge.render_preview", text="Preview 4-View", icon="VIEW_CAMERA")
+        op_turn.mode = "turntable"
 
         # Quick Action Switcher (1-click preview + auto Timeline sync)
         if armature:
@@ -632,7 +725,10 @@ class ANIMFORGE_PT_fx(Panel):
 CLASSES = (
     AnimForgeSettings,
     ANIMFORGE_OT_export_rig,
+    ANIMFORGE_OT_toggle_frame,
+    ANIMFORGE_OT_setup_ik,
     ANIMFORGE_OT_apply_clip,
+    ANIMFORGE_OT_render_preview,
     ANIMFORGE_OT_reload_core,
     ANIMFORGE_OT_switch_action,
     ANIMFORGE_OT_batch_apply,

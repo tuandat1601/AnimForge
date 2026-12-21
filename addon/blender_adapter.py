@@ -18,19 +18,24 @@ from mathutils import Euler, Vector
 
 from .core import dsl as _core_dsl
 from .core import ir as _core_ir
+from .core import rig_space as _core_rig_space
 from .core import styles as _core_styles
 from .core.dsl import Rig
 from .core.ir import AnimClip
+from .core.rig_space import RigSpace, calibrate_rig_space
 
 
 def reload_core_modules() -> None:
     """Hot-reload pure-Python core modules so new styles/primitives work without restarting Blender."""
-    global Rig, AnimClip
+    global Rig, AnimClip, RigSpace, calibrate_rig_space
     importlib.reload(_core_ir)
+    importlib.reload(_core_rig_space)
     importlib.reload(_core_styles)
     importlib.reload(_core_dsl)
     Rig = _core_dsl.Rig
     AnimClip = _core_ir.AnimClip
+    RigSpace = _core_rig_space.RigSpace
+    calibrate_rig_space = _core_rig_space.calibrate_rig_space
 
 
 def get_active_armature(context: bpy.types.Context) -> Optional[bpy.types.Object]:
@@ -45,12 +50,17 @@ def get_active_armature(context: bpy.types.Context) -> Optional[bpy.types.Object
     return None
 
 
-def export_rig_profile(armature_obj: bpy.types.Object, out_path: Path) -> Path:
-    """Export a compact JSON profile of the armature's bones (with local axes & length) for AI."""
+def build_rig_profile_dict(
+    armature_obj: bpy.types.Object,
+    forward_override: Optional[str] = None,
+) -> Dict[str, object]:
+    """Build an in-memory v0.5 rig profile with CharacterFrame, RestPose, and JointAxes."""
     bones_data: List[Dict[str, object]] = []
     for pbone in armature_obj.pose.bones:
         rest_bone = pbone.bone
-        vec = rest_bone.tail_local - rest_bone.head_local
+        head = rest_bone.head_local
+        tail = rest_bone.tail_local
+        vec = tail - head
         length = vec.length
         if length > 1e-6:
             vn = vec / length
@@ -69,6 +79,8 @@ def export_rig_profile(armature_obj: bpy.types.Object, out_path: Path) -> Path:
                 "parent": pbone.parent.name if pbone.parent else None,
                 "rot_mode": pbone.rotation_mode,
                 "length": round(length, 4),
+                "head": [round(head.x, 4), round(head.y, 4), round(head.z, 4)],
+                "tail": [round(tail.x, 4), round(tail.y, 4), round(tail.z, 4)],
                 "rest_dir": rest_dir,
                 "axes": {
                     "x": [round(ax_x.x, 2), round(ax_x.y, 2), round(ax_x.z, 2)],
@@ -78,19 +90,44 @@ def export_rig_profile(armature_obj: bpy.types.Object, out_path: Path) -> Path:
             }
         )
 
-    profile = {
+    profile: Dict[str, object] = {
+        "schema_version": "0.5",
         "armature": armature_obj.name,
         "armature_scale": [round(s, 3) for s in armature_obj.scale],
         "bone_count": len(bones_data),
         "bones": bones_data,
     }
 
+    space = calibrate_rig_space(profile, forward_override=forward_override)
+    profile.update(space.to_dict())
+    return profile
+
+
+def calibrate_armature_space(
+    armature_obj: bpy.types.Object,
+    forward_override: Optional[str] = None,
+) -> RigSpace:
+    """Compute a live `RigSpace` directly from a Blender Armature."""
+    profile = build_rig_profile_dict(armature_obj, forward_override=forward_override)
+    return calibrate_rig_space(profile, forward_override=forward_override)
+
+
+def export_rig_profile(
+    armature_obj: bpy.types.Object,
+    out_path: Path,
+    forward_override: Optional[str] = None,
+) -> Path:
+    """Export a calibrated JSON profile (v0.5) of the armature's bones & CharacterFrame for AI."""
+    profile = build_rig_profile_dict(armature_obj, forward_override=forward_override)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(profile, indent=2), encoding="utf-8")
     return out_path
 
 
-def load_clip_from_file(script_path: Path) -> AnimClip:
+def load_clip_from_file(
+    script_path: Path,
+    rig_space: Optional[RigSpace] = None,
+) -> AnimClip:
     """Load and execute a clip Python script defining `build(rig)`."""
     if not script_path.exists():
         raise FileNotFoundError(f"Clip script not found: {script_path}")
@@ -109,7 +146,7 @@ def load_clip_from_file(script_path: Path) -> AnimClip:
     if not callable(build_fn):
         raise AttributeError(f"Clip script '{script_path.name}' must define `def build(rig):`")
 
-    rig = Rig()
+    rig = Rig(space=rig_space)
     build_fn(rig)
     return rig.clip
 
@@ -340,8 +377,9 @@ def batch_apply_folder_to_nla(
     applied_names: List[str] = []
     missing_map: Dict[str, List[str]] = {}
 
+    rig_space = calibrate_armature_space(armature_obj)
     for script in scripts:
-        clip = load_clip_from_file(script)
+        clip = load_clip_from_file(script, rig_space=rig_space)
         _, missing = apply_clip_to_armature(context, armature_obj, clip, reset_pose=reset_pose)
         if missing:
             missing_map[clip.name] = missing
@@ -378,8 +416,12 @@ def export_game_glb(
     prev_action = ad.action
     prev_slot = getattr(ad, "action_slot", None)
     prev_mutes = [t.mute for t in ad.nla_tracks]
+    debug_col = bpy.data.collections.get("AnimForge_Debug")
+    prev_debug_hide = debug_col.hide_viewport if debug_col is not None else None
 
     try:
+        if debug_col is not None:
+            debug_col.hide_viewport = True
         for t in ad.nla_tracks:
             t.mute = False
         ad.action = None
@@ -388,12 +430,15 @@ def export_game_glb(
         bpy.ops.export_scene.gltf(
             filepath=str(out_path),
             export_format="GLB",
+            use_visible=True,
             export_animations=True,
             export_animation_mode="ACTIONS",
             export_bake_animation=True,
             export_force_sampling=True,
         )
     finally:
+        if debug_col is not None and prev_debug_hide is not None:
+            debug_col.hide_viewport = prev_debug_hide
         for t, was_muted in zip(ad.nla_tracks, prev_mutes):
             t.mute = was_muted
         ad.action = prev_action
@@ -401,3 +446,98 @@ def export_game_glb(
             ad.action_slot = prev_slot
 
     return out_path
+
+
+def clear_character_frame_gizmo(context: bpy.types.Context) -> None:
+    """Remove all debug Character Frame gizmo objects (`AnimForge_Debug` collection)."""
+    col = bpy.data.collections.get("AnimForge_Debug")
+    if col is None:
+        return
+    for obj in list(col.objects):
+        mesh_data = obj.data if obj.type == "MESH" else None
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh_data is not None and mesh_data.users == 0:
+            bpy.data.meshes.remove(mesh_data)
+    if col.name in context.scene.collection.children:
+        context.scene.collection.children.unlink(col)
+    bpy.data.collections.remove(col)
+
+
+def toggle_character_frame_gizmo(
+    context: bpy.types.Context,
+    armature_obj: bpy.types.Object,
+    forward_override: Optional[str] = None,
+) -> bool:
+    """Toggle a lightweight wireframe Character Frame + anchor gizmo in `AnimForge_Debug`.
+
+    Returns True if the gizmo is now visible, False if it was cleared.
+    """
+    existing = bpy.data.collections.get("AnimForge_Debug")
+    if existing is not None and len(existing.objects) > 0:
+        clear_character_frame_gizmo(context)
+        return False
+
+    space = calibrate_armature_space(armature_obj, forward_override=forward_override)
+    frame = space.frame
+
+    col = bpy.data.collections.new("AnimForge_Debug")
+    context.scene.collection.children.link(col)
+
+    # Single wireframe mesh containing bounding box + forward/up/left axis rays
+    hw = max(0.2, frame.shoulder_width * 1.1)
+    hd = max(0.2, frame.arm_length * 0.65)
+    o = Vector(frame.origin)
+    fwd = Vector(frame.forward)
+    up = Vector(frame.up)
+    right = Vector(frame.right)
+
+    def _pt(f_val: float, r_val: float, u_val: float) -> Tuple[float, float, float]:
+        p = o + fwd * f_val + right * r_val + up * u_val
+        return (p.x, p.y, p.z)
+
+    verts = [
+        _pt(-hd, -hw, 0.0),           # 0
+        _pt(hd, -hw, 0.0),            # 1
+        _pt(hd, hw, 0.0),             # 2
+        _pt(-hd, hw, 0.0),            # 3
+        _pt(-hd, -hw, frame.height),  # 4
+        _pt(hd, -hw, frame.height),   # 5
+        _pt(hd, hw, frame.height),    # 6
+        _pt(-hd, hw, frame.height),   # 7
+        # Forward arrow from chest height
+        _pt(0.0, 0.0, frame.shoulder_height * 0.9),                   # 8
+        _pt(frame.arm_length * 1.1, 0.0, frame.shoulder_height * 0.9),  # 9
+        _pt(frame.arm_length * 0.9, -hw * 0.35, frame.shoulder_height * 0.9),  # 10
+        _pt(frame.arm_length * 0.9, hw * 0.35, frame.shoulder_height * 0.9),   # 11
+    ]
+    edges = [
+        (0, 1), (1, 2), (2, 3), (3, 0),
+        (4, 5), (5, 6), (6, 7), (7, 4),
+        (0, 4), (1, 5), (2, 6), (3, 7),
+        (8, 9), (9, 10), (9, 11),
+    ]
+
+    mesh = bpy.data.meshes.new("AF_CharacterFrame_Mesh")
+    mesh.from_pydata(verts, edges, [])
+    mesh.update()
+
+    cage_obj = bpy.data.objects.new(f"AF_Frame_{armature_obj.name}", mesh)
+    cage_obj.parent = armature_obj
+    cage_obj.display_type = "WIRE"
+    cage_obj.hide_render = True
+    cage_obj.show_name = True
+    col.objects.link(cage_obj)
+
+    # Lightweight Empty markers for key spatial anchors
+    for anchor_name in ("STRIKE_FWD", "GUARD_FACE_L", "GUARD_FACE_R", "CHEST_FRONT", "FLOOR_L", "FLOOR_R"):
+        pos = frame.anchor_local(anchor_name)
+        emp = bpy.data.objects.new(f"AF_{anchor_name}", None)
+        emp.empty_display_type = "PLAIN_AXES"
+        emp.empty_display_size = max(0.04, frame.height * 0.04)
+        emp.location = Vector(pos)
+        emp.parent = armature_obj
+        emp.hide_render = True
+        emp.show_name = True
+        col.objects.link(emp)
+
+    return True

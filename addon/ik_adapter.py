@@ -11,17 +11,20 @@ Armature, you can:
 """
 
 import math
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import bpy
 from mathutils import Vector
 
+from . import blender_adapter as _blender_adapter
+
+# Fallback Rigify specs (used only if semantic detection misses a limb)
 IK_LIMB_SPECS = [
-    # (target_name, pole_name, chain_end_bone, upper_bone, pole_parent_name, pole_offset_local, pole_angle_deg)
-    ("IK_Foot.L", "Pole_Knee.L", "shin.L", "thigh.L", "IK_Foot.L", Vector((0.0, -2.5, 0.0)), -90.0),
-    ("IK_Foot.R", "Pole_Knee.R", "shin.R", "thigh.R", "IK_Foot.R", Vector((0.0, -2.5, 0.0)), -90.0),
-    ("IK_Hand.L", "Pole_Elbow.L", "forearm.L", "upper_arm.L", "spine.003", Vector((0.0, 2.2, -1.2)), -90.0),
-    ("IK_Hand.R", "Pole_Elbow.R", "forearm.R", "upper_arm.R", "spine.003", Vector((0.0, 2.2, -1.2)), 90.0),
+    # (target_name, pole_name, lower_role, upper_role, pole_parent_role, kind)
+    ("IK_Foot.L", "Pole_Knee.L", "shin.L", "thigh.L", "IK_Foot.L", "leg"),
+    ("IK_Foot.R", "Pole_Knee.R", "shin.R", "thigh.R", "IK_Foot.R", "leg"),
+    ("IK_Hand.L", "Pole_Elbow.L", "forearm.L", "upper_arm.L", "chest", "arm"),
+    ("IK_Hand.R", "Pole_Elbow.R", "forearm.R", "upper_arm.R", "chest", "arm"),
 ]
 
 
@@ -46,23 +49,42 @@ def _compute_pole_angle(
     pole_pos: Vector,
     upper_x_axis: Vector,
 ) -> float:
-    """Compute exact Blender IK pole_angle so the limb has zero twist in rest pose."""
+    """Compute exact Blender IK pole_angle so the limb has zero twist in rest pose.
+
+    In Blender's IK solver, `pole_angle` rotates the pole direction onto the
+    upper bone's `+X` axis around `chain_vec` (opposite sign of `x -> pole`).
+    """
     chain_vec = (lower_tail - upper_head).normalized()
     pole_dir = pole_pos - upper_head
-    return _signed_angle_around_axis(upper_x_axis, pole_dir, chain_vec)
+    return _signed_angle_around_axis(pole_dir, upper_x_axis, chain_vec)
 
 
 def setup_humanoid_ik(
     context: bpy.types.Context,
     armature_obj: bpy.types.Object,
+    forward_override: Optional[str] = None,
 ) -> List[str]:
-    """Add 4-limb IK & Pole target bones + IK constraints to a Rigify metarig.
+    """Add 4-limb IK & Pole target bones + IK constraints using CharacterFrame calibration.
 
+    Rig-agnostic: automatically detects limb bones (Rigify/Mixamo/VRM/custom),
+    places Knee poles along `+forward` and Elbow poles along `-forward`, and
+    computes exact zero-twist `pole_angle` from each rig's rest pose.
     Idempotent: if IK bones already exist, updates their constraints cleanly.
-    Returns list of created/configured IK target bone names.
     """
     if armature_obj.type != "ARMATURE":
         raise TypeError(f"Expected ARMATURE, got {armature_obj.type}")
+
+    # Calibrate CharacterFrame before entering Edit Mode
+    space = _blender_adapter.calibrate_armature_space(
+        armature_obj, forward_override=forward_override
+    )
+    frame = space.frame
+    fwd = Vector(frame.forward).normalized()
+    up = Vector(frame.up).normalized()
+    target_len = max(0.06, frame.height * 0.08)
+    pole_len = max(0.04, frame.height * 0.05)
+    knee_pole_offset = fwd * max(0.25, frame.leg_length * 0.65)
+    elbow_pole_offset = (-fwd * max(0.25, frame.arm_length * 0.60)) - (up * max(0.08, frame.arm_length * 0.20))
 
     # Ensure armature is active & switch to EDIT mode safely
     if context.active_object is not None and context.active_object.mode != "OBJECT":
@@ -78,45 +100,57 @@ def setup_humanoid_ik(
     ebones = armature_obj.data.edit_bones
 
     pole_angles: Dict[str, float] = {}
+    resolved_limbs: List[Tuple[str, str, str, str]] = []
     configured: List[str] = []
 
-    for target_name, pole_name, lower_name, upper_name, pole_parent_name, pole_offset, pole_deg in IK_LIMB_SPECS:
+    for target_name, pole_name, lower_role, upper_role, pole_parent_role, kind in IK_LIMB_SPECS:
+        lower_name = space.bone_for(lower_role)
+        upper_name = space.bone_for(upper_role)
         eb_lower = ebones.get(lower_name)
         eb_upper = ebones.get(upper_name)
         if eb_lower is None or eb_upper is None:
             continue
 
         # Target bone at the tail of shin / forearm (ankle / wrist),
-        # oriented straight +Z with roll=0 so local XYZ == Armature XYZ!
+        # oriented straight +Y with roll=0 so bone-local XYZ == Armature XYZ!
         eb_target = ebones.get(target_name)
         if eb_target is None:
             eb_target = ebones.new(target_name)
         eb_target.head = eb_lower.tail.copy()
-        eb_target.tail = eb_lower.tail + Vector((0.0, 0.0, 0.45))
+        eb_target.tail = eb_lower.tail + Vector((0.0, target_len, 0.0))
         eb_target.roll = 0.0
         eb_target.parent = None
         eb_target.use_deform = False
 
-        # Dynamic Pole bone: Knee poles follow IK_Foot, Elbow poles follow chest (spine.003)
-        # so knees & elbows NEVER flip backwards when the fighter rotates or kicks!
+        # Dynamic Pole bone oriented by calibrated CharacterFrame forward/up
         eb_pole = ebones.get(pole_name)
         if eb_pole is None:
             eb_pole = ebones.new(pole_name)
         knee_or_elbow = eb_lower.head.copy()
+        pole_offset = knee_pole_offset if kind == "leg" else elbow_pole_offset
         eb_pole.head = knee_or_elbow + pole_offset
-        eb_pole.tail = eb_pole.head + Vector((0.0, 0.0, 0.30))
+        eb_pole.tail = eb_pole.head + Vector((0.0, pole_len, 0.0))
         eb_pole.roll = 0.0
-        eb_pole.parent = ebones.get(pole_parent_name)
+        parent_name = pole_parent_role if pole_parent_role.startswith("IK_") else space.bone_for(pole_parent_role)
+        eb_pole.parent = ebones.get(parent_name)
         eb_pole.use_connect = False
         eb_pole.use_deform = False
 
-        pole_angles[lower_name] = math.radians(pole_deg)
+        # Compute exact zero-twist pole_angle from upper bone's actual rest +X axis
+        pole_angles[lower_name] = _compute_pole_angle(
+            eb_upper.head,
+            eb_upper.tail,
+            eb_lower.tail,
+            eb_pole.head,
+            eb_upper.x_axis,
+        )
+        resolved_limbs.append((target_name, pole_name, lower_name, upper_name))
         configured.append(target_name)
 
     bpy.ops.object.mode_set(mode="POSE")
     pbones = armature_obj.pose.bones
 
-    for target_name, pole_name, lower_name, upper_name, _, _, _ in IK_LIMB_SPECS:
+    for target_name, pole_name, lower_name, upper_name in resolved_limbs:
         pb_lower = pbones.get(lower_name)
         if pb_lower is None or target_name not in configured:
             continue
@@ -143,6 +177,27 @@ def setup_humanoid_ik(
         pb_lower.use_ik_limit_x = True
         pb_lower.ik_min_x = 0.0
         pb_lower.ik_max_x = math.radians(145.0)
+
+        # Enforce anatomical ball-joint limits on hips & shoulders to prevent 180-deg pole flips
+        pb_upper = armature_obj.pose.bones.get(upper_name)
+        if pb_upper is not None:
+            pb_upper.use_ik_limit_x = True
+            pb_upper.use_ik_limit_y = True
+            pb_upper.use_ik_limit_z = True
+            if "thigh" in upper_name.lower() or "leg" in upper_name.lower():
+                pb_upper.ik_min_x = math.radians(-125.0)
+                pb_upper.ik_max_x = math.radians(55.0)
+                pb_upper.ik_min_y = math.radians(-45.0)
+                pb_upper.ik_max_y = math.radians(45.0)
+                pb_upper.ik_min_z = math.radians(-55.0)
+                pb_upper.ik_max_z = math.radians(55.0)
+            else:
+                pb_upper.ik_min_x = math.radians(-150.0)
+                pb_upper.ik_max_x = math.radians(150.0)
+                pb_upper.ik_min_y = math.radians(-75.0)
+                pb_upper.ik_max_y = math.radians(85.0)
+                pb_upper.ik_min_z = math.radians(-120.0)
+                pb_upper.ik_max_z = math.radians(120.0)
 
     bpy.ops.object.mode_set(mode="OBJECT")
     armature_obj.data.show_names = False
@@ -201,7 +256,7 @@ def bake_ik_to_fk(
     if remove_ik:
         bpy.ops.object.mode_set(mode="EDIT")
         ebones = armature_obj.data.edit_bones
-        for target_name, pole_name, _, _, _, _, _ in IK_LIMB_SPECS:
+        for target_name, pole_name, _, _, _, _ in IK_LIMB_SPECS:
             for bname in (target_name, pole_name):
                 eb = ebones.get(bname)
                 if eb is not None:

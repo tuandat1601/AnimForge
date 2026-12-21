@@ -94,3 +94,37 @@ def build(rig):
     rig.pose_to_pose("spine.002", start=8, end=20, rot=(0, 35, 0), overshoot=0.15)
     rig.overlap("spine.006", follow="spine.002", delay=3, scale=1.1)
 ```
+
+
+---
+
+## 4. Trọng lượng & Quán tính (Weight & Inertia — Libby Pete)
+
+Áp dụng ngay từ bước **Blocking** để đòn đánh và chuyển động có lực, không bị nhẹ bẫng hay nhịp đều (monotone):
+
+1. **Timing & Spacing (Tích lực chậm — Bung lực nhanh):**
+   - Dành phần lớn frame ở pha chuẩn bị (*anticipation*) với các keyframe sát nhau (*favored start pose*, nhích 10–15% quãng đường để gồng lực).
+   - Chuyển sang tư thế va chạm (*impact/contact*) cực nhanh chỉ trong **3–4 frame**.
+2. **Overlap & Drag (Tiêu tán năng lượng):**
+   - Không dừng khựng đột ngột ở pose cuối. Cho vũ khí/bàn tay **overshoot + nảy nhẹ (rebound)** sau khi chạm, cơ thể phản ứng trễ 2–4 frame.
+3. **Leading Edge (Phân cấp dẫn hướng):**
+   - Chọn 1 bộ phận dẫn hướng chính (`pelvis` hoặc `chest`). Ngực xoay trước → vai/cánh tay kéo theo sau → khi ngực dừng lại, tay và vũ khí tiếp tục văng thêm 1 nhịp rồi mới ổn định.
+4. **Weight Shifts (Dịch chuyển trọng tâm qua bàn chân):**
+   - Tránh khóa cứng 2 chân suốt đòn đánh mạnh. Cho phép bước quá đà (*step overshoot*) rồi thu chân/hạ hông nhẹ ở pha *settle* để lấy lại thăng bằng.
+
+---
+
+## 5. Cổ tay, Bàn tay & Ngón tay (Wrist, Palm & Finger Craft)
+
+1. **Wrist Drag & Follow-through:** Cổ tay không cứng thẳng với cẳng tay — khi tay nâng lên thì cổ tay rủ xuống, khi tay hạ xuống thì cổ tay vểnh nhẹ, dừng trễ hơn cẳng tay **+2 đến +4 frame**.
+2. **Palm Orientation:** Luôn chủ đích xoay lòng bàn tay theo ngữ cảnh (múa/dẫn hướng xoay mềm vào trong, đẩy/đỡ hướng ra mục tiêu, thả lỏng hướng vào đùi — tránh để lòng bàn tay úp cứng xuống sàn kiểu T-pose).
+3. **Finger Cascade Gradient:** Dùng `rig.hand_pose(side, pose, frame)` (`open`, `relaxed`, `grace`, `point`, `claw`, `fist`) — hệ thống tự động tạo độ cong lệch tự nhiên từ ngón trỏ → út thay vì 4 ngón cong đều như nhựa.
+4. **Dynamic Hand State:** Thay đổi trạng thái ngón tay theo pha lực (*anticipation* mở/gồng nhẹ → *impact* siết chặt → *settle* nhả mềm trễ +3f).
+
+---
+
+## 6. Giới hạn khớp toàn thân (Full-Body Anatomical Joint Limits)
+
+- `RigSpace` ([rig_space.py](file:///Users/tuandat/Documents/projects/animforge/addon/core/rig_space.py)) lưu bảng `ANATOMICAL_LIMITS` cho toàn bộ cơ thể (cột sống, cổ, đầu, mắt, miệng/hàm, xương đòn, vai, khuỷu, cổ tay, 3 đốt ngón tay, ngón cái, hông, gối, cổ chân, ngón chân) và xuất kèm vào `rig_profile.json` (`joint_limits`).
+- `rig.bend(..., clamp=True)` mặc định tự clamp vào biên độ giải phẫu (`1.0x` cho `neutral`/`gibbson`, `1.35x` cho `kotte`/`kotte_horror`, luôn giữ sàn `0°` chống gập ngược gối/khuỷu/ngón tay).
+- `ik_adapter.setup_humanoid_ik()` khóa cả 1-DOF hinge trên `shin`/`forearm` lẫn giới hạn cầu trên `thigh`/`upper_arm` để chặn lỗi vặn ngược đùi/vai 180° (*pole flip*).

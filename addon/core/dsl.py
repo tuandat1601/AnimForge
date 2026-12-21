@@ -10,6 +10,7 @@ import random
 from typing import Optional
 
 from .ir import AnimClip, Keyframe, Vec3
+from .rig_space import RigSpace
 from .styles import StylePreset, get_style
 
 
@@ -28,9 +29,10 @@ def _vec_scale(v: Vec3, s: float) -> Vec3:
 class Rig:
     """Builder passed into clip scripts: `def build(rig): ...`"""
 
-    def __init__(self, style: str = "neutral") -> None:
+    def __init__(self, style: str = "neutral", space: Optional[RigSpace] = None) -> None:
         self.clip = AnimClip()
         self.style: StylePreset = get_style(style)
+        self.space: Optional[RigSpace] = space
 
     def set_style(self, style: str) -> "Rig":
         """Switch active style preset mid-clip (`neutral`, `kotte`, `gibbson`)."""
@@ -310,11 +312,83 @@ class Rig:
 
         return self
 
+    def bend(
+        self,
+        bone: str,
+        frame: int,
+        flex: float = 0.0,
+        raise_fwd: float = 0.0,
+        abduct: float = 0.0,
+        twist: float = 0.0,
+        interp: Optional[str] = None,
+        clamp: bool = True,
+    ) -> "Rig":
+        """Semantic FK rotation using calibrated `RigSpace` joint axes (never flips +/- across rigs).
+
+        Accepts either a semantic role (e.g. `'shin.L'`, `'forearm.R'`) or a literal bone name.
+        Automatically clamps to full-body anatomical joint limits (`clamp=True` by default;
+        cartoon styles like `kotte` get a 1.35x allowance while preserving zero-hinge floors).
+        """
+        if self.space is not None:
+            target_bone = self.space.bone_for(bone)
+            limit_scale = 1.35 if self.style.name.startswith("kotte") else 1.0
+            rot = self.space.resolve_rotation(
+                bone,
+                flex=flex,
+                raise_fwd=raise_fwd,
+                abduct=abduct,
+                twist=twist,
+                clamp=clamp,
+                limit_scale=limit_scale,
+            )
+        else:
+            target_bone = bone
+            rot = (flex + raise_fwd, twist, abduct)
+        return self.key(target_bone, frame, rot=rot, interp=interp)
+
+    def ik_to(
+        self,
+        ik_bone: str,
+        frame: int,
+        anchor: str,
+        offset: Vec3 = (0.0, 0.0, 0.0),
+        rot: Optional[Vec3] = None,
+        interp: Optional[str] = None,
+    ) -> "Rig":
+        """Move an IK target bone (`IK_Hand.L/R`, `IK_Foot.L/R`) to a named Character Space anchor.
+
+        Requires `rig.space` (automatically injected by Blender Adapter when applying clips).
+        """
+        if self.space is None:
+            raise RuntimeError(
+                "rig.ik_to() requires a calibrated RigSpace (pass `space=` or run via AnimForge Blender Adapter)."
+            )
+        loc = self.space.ik_offset_for_anchor(ik_bone, anchor, offset=offset)
+        return self.key(ik_bone, frame, rot=rot, loc=loc, interp=interp)
+
+    def ik_pos(
+        self,
+        ik_bone: str,
+        frame: int,
+        fwd: float = 0.0,
+        right: float = 0.0,
+        up: float = 0.0,
+        rot: Optional[Vec3] = None,
+        interp: Optional[str] = None,
+    ) -> "Rig":
+        """Move an IK target bone to normalized Character Space `(fwd, right, up)` coordinates."""
+        if self.space is None:
+            raise RuntimeError(
+                "rig.ik_pos() requires a calibrated RigSpace (pass `space=` or run via AnimForge Blender Adapter)."
+            )
+        loc = self.space.ik_offset_for_space(ik_bone, fwd=fwd, right=right, up=up)
+        return self.key(ik_bone, frame, rot=rot, loc=loc, interp=interp)
+
     def stance(
         self,
         frame: int,
         knee_deg: float = 14.0,
-        leg_len: float = 0.80,
+        leg_len: Optional[float] = None,
         spine_bone: str = "spine",
         thigh_l: str = "thigh.L",
         shin_l: str = "shin.L",
@@ -327,16 +401,28 @@ class Rig:
     ) -> "Rig":
         """Place an FK humanoid rig in a grounded standing/crouching stance.
 
-        Keeps `spine` rotation at (0, 0, 0) so child legs never swing sideways
-        or float, bends both knees symmetrically (`thigh=-a`, `shin=+2a`,
-        `foot=-a`), and drops `spine` vertically by `leg_len * (1 - cos(a))`
-        so feet stay planted on the floor.
+        If `rig.space` is calibrated, automatically resolves rig-agnostic bone names,
+        leg length, and joint flexion signs; otherwise falls back to Rigify defaults.
         """
         a = abs(float(knee_deg))
-        drop = float(leg_len) * (1.0 - math.cos(math.radians(a)))
+        eff_leg_len = (
+            float(leg_len)
+            if leg_len is not None
+            else (self.space.frame.leg_length if self.space is not None else 0.80)
+        )
+        drop = eff_leg_len * (1.0 - math.cos(math.radians(a)))
         # Account for slight rest tilt of Rigify pelvis bone (local Y vs Z)
         dy = -drop
         dz = -drop * float(spine_tilt_ratio)
+
+        if self.space is not None:
+            pelvis = self.space.bone_for("pelvis") if spine_bone == "spine" else spine_bone
+            self.key(pelvis, frame, rot=(0.0, 0.0, 0.0), loc=(0.0, dy, dz), interp=interp)
+            for side in ("L", "R"):
+                self.bend(f"thigh.{side}", frame, flex=a, interp=interp)
+                self.bend(f"shin.{side}", frame, flex=2.0 * a, interp=interp)
+                self.bend(f"foot.{side}", frame, flex=a, interp=interp)
+            return self
 
         self.key(spine_bone, frame, rot=(0.0, 0.0, 0.0), loc=(0.0, dy, dz), interp=interp)
         for th, sh, ft in ((thigh_l, shin_l, foot_l), (thigh_r, shin_r, foot_r)):
@@ -352,33 +438,37 @@ class Rig:
         frame: int = 1,
         interp: Optional[str] = None,
     ) -> "Rig":
-        """Apply a reusable Rigify finger pose (`fist`, `open`, `claw`, `relaxed`).
+        """Apply a natural Rigify finger pose with anatomical cascade gradient.
 
+        Supported poses: `open`, `relaxed`, `grace`, `point`, `claw`, `fist`.
         `side` can be `"L"`, `"R"`, or `"BOTH"`.
         """
         key = pose.strip().lower()
+        # (c1, c2, c3, t1, t2, cascade_multipliers_for_index_middle_ring_pinky)
         presets = {
-            "open":    (0.0,  0.0,  0.0,   0.0,  0.0),
-            "relaxed": (18.0, 22.0, 16.0, 12.0, 14.0),
-            "claw":    (35.0, 68.0, 52.0, 28.0, 32.0),
-            "fist":    (78.0, 92.0, 74.0, 48.0, 52.0),
+            "open":    (4.0,  5.0,  4.0,   6.0,  6.0,  (0.70, 0.90, 1.10, 1.25)),
+            "relaxed": (18.0, 22.0, 16.0, 12.0, 14.0,  (0.78, 0.94, 1.08, 1.22)),
+            "grace":   (12.0, 18.0, 14.0, 18.0, 16.0,  (0.55, 1.35, 1.05, 0.75)),
+            "point":   (78.0, 90.0, 72.0, 38.0, 42.0,  (0.05, 1.00, 1.05, 1.10)),
+            "claw":    (35.0, 68.0, 52.0, 28.0, 32.0,  (0.85, 0.98, 1.06, 1.14)),
+            "fist":    (78.0, 92.0, 74.0, 48.0, 52.0,  (0.95, 1.00, 1.02, 1.05)),
         }
         if key not in presets:
             raise ValueError(f"Unknown hand_pose '{pose}'. Valid: {', '.join(sorted(presets))}")
 
-        c1, c2, c3, t1, t2 = presets[key]
+        c1, c2, c3, t1, t2, cascade = presets[key]
         s_up = side.strip().upper()
         sides = ("L", "R") if s_up == "BOTH" else (s_up,)
         fingers = ("f_index", "f_middle", "f_ring", "f_pinky")
 
         for s in sides:
-            for fg in fingers:
-                self.key(f"{fg}.01.{s}", frame, rot=(c1, 0.0, 0.0), interp=interp)
-                self.key(f"{fg}.02.{s}", frame, rot=(c2, 0.0, 0.0), interp=interp)
-                self.key(f"{fg}.03.{s}", frame, rot=(c3, 0.0, 0.0), interp=interp)
+            for fg, mult in zip(fingers, cascade):
+                self.key(f"{fg}.01.{s}", frame, rot=(min(90.0, max(0.0, c1 * mult)), 0.0, 0.0), interp=interp)
+                self.key(f"{fg}.02.{s}", frame, rot=(min(105.0, max(0.0, c2 * mult)), 0.0, 0.0), interp=interp)
+                self.key(f"{fg}.03.{s}", frame, rot=(min(80.0, max(0.0, c3 * mult)), 0.0, 0.0), interp=interp)
             # Thumb curls inward into palm on Z (+Z for L, -Z for R) + bends down on +X
             z_sign = 1.0 if s == "L" else -1.0
-            self.key(f"thumb.01.{s}", frame, rot=(t1 * 0.5, 0.0, t1 * z_sign), interp=interp)
-            self.key(f"thumb.02.{s}", frame, rot=(t2, 0.0, 0.0), interp=interp)
-            self.key(f"thumb.03.{s}", frame, rot=(t2 * 0.8, 0.0, 0.0), interp=interp)
+            self.key(f"thumb.01.{s}", frame, rot=(min(60.0, t1 * 0.5), 0.0, min(55.0, t1) * z_sign), interp=interp)
+            self.key(f"thumb.02.{s}", frame, rot=(min(75.0, max(0.0, t2)), 0.0, 0.0), interp=interp)
+            self.key(f"thumb.03.{s}", frame, rot=(min(80.0, max(0.0, t2 * 0.8)), 0.0, 0.0), interp=interp)
         return self

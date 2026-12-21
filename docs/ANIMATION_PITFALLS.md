@@ -84,3 +84,14 @@ Tài liệu ghi lại toàn bộ các lỗi thực chiến đã gặp khi làm a
   → **Quy tắc đúng:** (1) Luôn đảm bảo `thigh.L/R` và `upper_arm.L/R` có giới hạn IK twist (`±45°` cho hông) bằng `ik_adapter.setup_humanoid_ik()`, và (2) Luôn thêm **1 keyframe trung gian quét vòng cung (arc)** thay vì để IK nội suy đường thẳng cắt ngang qua trục hông/pole.
 - **Sai lầm / Triệu chứng 3:** Chỉ chụp preview 4 key pose chính (`F01, F20, F48, F78`) nên bỏ sót lỗi gãy khớp ở frame chuyển tiếp (`F64, F72`).
   → **Quy tắc đúng:** Chạy `python3 cli.py preview` chụp **cả key pose lẫn các frame chuyển tiếp giữa 2 pose lớn**, tự `read_file` ảnh kiểm tra khớp gối, cổ chân, cổ tay và mặt sàn `Z=0` trước khi báo hoàn tất.
+
+
+---
+
+## 7. Điểm tì mặt đất (Contact & Grounding Architecture)
+
+- **Sai lầm / Triệu chứng:** Khi hạ `pelvis` (khuỵu gối / Demi-Plié), cộng thêm `+offset Z` lên `IK_Foot` vì tưởng `IK_Foot` là con của `pelvis` → bàn chân bị nhấc bay lơ lửng khỏi sàn `Z=0`, hoặc bàn chân nghiêng mũi theo ống chân.
+- **Quy tắc đúng (đã cưỡng chế bằng kiến trúc):**
+  1. `IK_Foot.L/R` là xương gốc độc lập (parent = `None`). Luôn dùng **`rig.ground("L"|"R"|"BOTH", start_f, end_f)`** cho mọi đoạn chân tì sàn — hệ thống tự giữ `Z=0`, đặt `CONSTANT` hold chống trôi Bezier, và bật `AF_GROUND_ROT` giữ lòng bàn chân áp phẳng xuống sàn.
+  2. Chỉ dùng **`rig.shift_weight(frame, to=..., crouch=...)`** để hạ/dịch trọng tâm hông; không bao giờ cộng offset Z lên `IK_Foot` khi chân đang tì đất.
+  3. Chỉ khai báo **`rig.airborne(start_f, end_f)`** khi nhân vật nhảy/bay/rơi. `cli.py preview` sẽ tự chạy `validate_ground_contacts()` và báo lỗi ngay nếu phát hiện chân bay, lún hoặc trượt.

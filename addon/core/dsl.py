@@ -7,9 +7,9 @@ primitives (`pose`, `hold`, `snap`, `shake`, `swing`, `overlap`).
 
 import math
 import random
-from typing import Optional
+from typing import Optional, Tuple
 
-from .ir import AnimClip, Keyframe, Vec3
+from .ir import AnimClip, ContactSpan, Keyframe, Vec3
 from .rig_space import RigSpace
 from .styles import StylePreset, get_style
 
@@ -383,6 +383,103 @@ class Rig:
             )
         loc = self.space.ik_offset_for_space(ik_bone, fwd=fwd, right=right, up=up)
         return self.key(ik_bone, frame, rot=rot, loc=loc, interp=interp)
+
+    def ground(
+        self,
+        foot: str,
+        start_f: int,
+        end_f: int,
+        anchor: Optional[str] = None,
+        offset_xy: Tuple[float, float] = (0.0, 0.0),
+    ) -> "Rig":
+        """Pin foot (`"L"`, `"R"`, or `"BOTH"`) flat to the floor `Z=0` across `[start_f, end_f]`.
+
+        Guarantees zero Bezier drift and zero accidental Z lift during grounded intervals.
+        Also records a `ContactSpan` so the Blender adapter locks flat-foot rotation and
+        the validator verifies ground contact automatically.
+        """
+        if self.space is None:
+            raise RuntimeError("rig.ground() requires a calibrated RigSpace.")
+        f_key = foot.strip().upper()
+        sides = ("L", "R") if f_key == "BOTH" else (f_key,)
+        s_f = int(start_f)
+        e_f = int(end_f)
+        ox, oy = float(offset_xy[0]), float(offset_xy[1])
+
+        for s in sides:
+            ik_bone = f"IK_Foot.{s}"
+            anc = anchor or f"FLOOR_{s}"
+            # Keep ankle at its calibrated rest height so the foot sole stays strictly on Z=0
+            # (FLOOR_L/R is at sole Z=0, whereas IK_Foot sits at the ankle joint above the sole).
+            if anchor is None or anc in ("FLOOR_L", "FLOOR_R"):
+                loc = (ox, oy, 0.0)
+            else:
+                raw_loc = self.space.ik_offset_for_anchor(ik_bone, anc, offset=(ox, oy, 0.0))
+                # Zero out vertical component so grounded step anchors never sink the ankle below rest Z
+                loc = (raw_loc[0], raw_loc[1], 0.0)
+            if e_f > s_f:
+                # CONSTANT holds the foot rock-solid across [s_f, e_f]; end key uses BEZIER for smooth lift after e_f
+                self.key(ik_bone, s_f, loc=loc, interp="CONSTANT")
+                self.key(ik_bone, e_f, loc=loc, interp="BEZIER")
+            else:
+                self.key(ik_bone, s_f, loc=loc, interp="BEZIER")
+            self.clip.contacts.append(
+                ContactSpan(
+                    limb=s,
+                    start_frame=s_f,
+                    end_frame=e_f,
+                    mode="GROUNDED",
+                    anchor=anc,
+                )
+            )
+        return self
+
+    def airborne(self, start_f: int, end_f: int) -> "Rig":
+        """Mark `[start_f, end_f]` as airborne (jump/fly/fall) so both feet may leave the floor."""
+        self.clip.contacts.append(
+            ContactSpan(
+                limb="AIRBORNE",
+                start_frame=int(start_f),
+                end_frame=int(end_f),
+                mode="AIRBORNE",
+            )
+        )
+        return self
+
+    def shift_weight(
+        self,
+        frame: int,
+        to: str = "CENTER",
+        crouch: float = 0.0,
+        lean_fwd: float = 0.0,
+        interp: Optional[str] = None,
+    ) -> "Rig":
+        """Shift pelvis center-of-gravity over the supporting foot without ever moving `IK_Foot`.
+
+        Args:
+            to: `"L"`, `"R"`, or `"CENTER"` (lateral shift toward the planted foot).
+            crouch: Fractional height drop `0.0..0.28` (e.g. `0.06` for soft demi-plié).
+            lean_fwd: Optional slight forward pelvis shift in `arm_length` units.
+        """
+        pelvis = self.space.bone_for("pelvis") if self.space else "spine"
+        h = self.space.frame.height if self.space else 1.75
+        sw = self.space.frame.shoulder_width if self.space else 0.40
+        drop = -max(0.0, min(0.30, float(crouch))) * h
+        side_key = to.strip().upper()
+        # In Rigify pelvis local space: +X is character's left, -X is character's right, +Y is up
+        lat = 0.0
+        if side_key == "L":
+            lat = sw * 0.22
+        elif side_key == "R":
+            lat = -sw * 0.22
+        fwd_shift = float(lean_fwd) * (self.space.frame.arm_length if self.space else 0.55)
+        return self.key(
+            pelvis,
+            frame,
+            rot=(0.0, 0.0, 0.0),
+            loc=(lat, drop, fwd_shift),
+            interp=interp,
+        )
 
     def stance(
         self,

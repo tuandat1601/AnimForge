@@ -98,3 +98,104 @@ def validate_combat_scene(
         "min_foot_z_frame": min_foot_frame,
         "floor_sink_frames": floor_sink_frames,
     }
+
+
+def validate_ground_contacts(
+    scene: bpy.types.Scene,
+    armature_obj: bpy.types.Object,
+    clip,
+    z_tol: float = 0.06,
+    slide_tol: float = 0.08,
+    step: int = 2,
+) -> Dict[str, object]:
+    """Verify every `GROUNDED` ContactSpan stays planted at floor Z without sliding,
+    and flag frames where both feet float outside an `AIRBORNE` span.
+    """
+    space = _blender_adapter.calibrate_armature_space(armature_obj)
+    foot_bones = {
+        "L": space.bone_for("foot.L"),
+        "R": space.bone_for("foot.R"),
+    }
+
+    # Measure rest-pose floor Z (world space) for each foot tail
+    rest_z: Dict[str, float] = {}
+    for side, bname in foot_bones.items():
+        rest_b = armature_obj.data.bones.get(bname)
+        if rest_b is not None:
+            rest_z[side] = (armature_obj.matrix_world @ rest_b.tail_local).z
+        else:
+            rest_z[side] = 0.0
+
+    prev_frame = scene.frame_current
+    lift_frames: Dict[str, List[int]] = {"L": [], "R": []}
+    sink_frames: Dict[str, List[int]] = {"L": [], "R": []}
+    slide_frames: Dict[str, List[int]] = {"L": [], "R": []}
+    floating_frames: List[int] = []
+    span_anchor_xy: Dict[int, tuple] = {}
+
+    try:
+        for f in range(int(clip.start_frame), int(clip.end_frame) + 1, max(1, int(step))):
+            scene.frame_set(f)
+            bpy.context.view_layer.update()
+
+            foot_dz: Dict[str, float] = {}
+            foot_xy: Dict[str, tuple] = {}
+            for side, bname in foot_bones.items():
+                pb = armature_obj.pose.bones.get(bname)
+                if pb is None:
+                    continue
+                tail_w = armature_obj.matrix_world @ pb.tail
+                head_w = armature_obj.matrix_world @ pb.head
+                foot_dz[side] = tail_w.z - rest_z[side]
+                foot_xy[side] = (head_w.x, head_w.y)
+
+            # Check explicit GROUNDED spans
+            for idx, span in enumerate(getattr(clip, "contacts", [])):
+                if span.mode != "GROUNDED" or not (span.start_frame <= f <= span.end_frame):
+                    continue
+                side = span.limb.upper()
+                if side not in foot_dz:
+                    continue
+                dz = foot_dz[side]
+                if dz > z_tol:
+                    lift_frames[side].append(f)
+                elif dz < -z_tol:
+                    sink_frames[side].append(f)
+
+                xy = foot_xy[side]
+                if idx not in span_anchor_xy:
+                    span_anchor_xy[idx] = xy
+                else:
+                    ax, ay = span_anchor_xy[idx]
+                    if ((xy[0] - ax) ** 2 + (xy[1] - ay) ** 2) ** 0.5 > slide_tol:
+                        slide_frames[side].append(f)
+
+            # Check unintentional airborne floating (both feet off ground outside AIRBORNE span)
+            if (
+                not clip.is_airborne(f)
+                and "L" in foot_dz
+                and "R" in foot_dz
+                and foot_dz["L"] > z_tol * 2.0
+                and foot_dz["R"] > z_tol * 2.0
+            ):
+                floating_frames.append(f)
+    finally:
+        scene.frame_set(prev_frame)
+
+    violations = (
+        len(lift_frames["L"])
+        + len(lift_frames["R"])
+        + len(sink_frames["L"])
+        + len(sink_frames["R"])
+        + len(slide_frames["L"])
+        + len(slide_frames["R"])
+        + len(floating_frames)
+    )
+    return {
+        "passed": violations == 0,
+        "contact_spans": len(getattr(clip, "contacts", [])),
+        "lift_frames": lift_frames,
+        "sink_frames": sink_frames,
+        "slide_frames": slide_frames,
+        "floating_frames": floating_frames,
+    }

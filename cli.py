@@ -104,6 +104,7 @@ def _run_inside_blender(args: argparse.Namespace) -> int:
         sys.path.insert(0, str(REPO_ROOT))
 
     from addon import blender_adapter as adapter
+    from addon import combat_validator
     from addon import preview_adapter
 
     input_path = Path(args.input).resolve()
@@ -130,11 +131,15 @@ def _run_inside_blender(args: argparse.Namespace) -> int:
         applied, missing = adapter.apply_clip_to_armature(
             bpy.context, armature, clip, reset_pose=True
         )
+        contact_qa = combat_validator.validate_ground_contacts(
+            bpy.context.scene, armature, clip
+        )
         clip_info = {
             "clip_name": clip.name,
             "applied_bones": len(applied),
             "missing_bones": missing,
             "frame_range": [clip.start_frame, clip.end_frame],
+            "contact_qa": contact_qa,
         }
     elif args.action and armature is not None:
         bpy.context.view_layer.objects.active = armature

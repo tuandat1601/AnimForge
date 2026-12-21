@@ -144,13 +144,35 @@ def setup_humanoid_ik(
             eb_pole.head,
             eb_upper.x_axis,
         )
-        resolved_limbs.append((target_name, pole_name, lower_name, upper_name))
+
+        # For legs, create a rest-aligned helper bone parented to IK_Foot so
+        # `AF_GROUND_ROT` can lock the foot sole perfectly flat to Z=0 during grounded spans
+        # without altering IK_Foot's Armature-XYZ orientation.
+        foot_name = ""
+        flat_name = ""
+        if kind == "leg":
+            side = "L" if target_name.endswith(".L") else "R"
+            foot_name = space.bone_for(f"foot.{side}")
+            eb_foot = ebones.get(foot_name)
+            if eb_foot is not None:
+                flat_name = f"AF_FlatFoot.{side}"
+                eb_flat = ebones.get(flat_name)
+                if eb_flat is None:
+                    eb_flat = ebones.new(flat_name)
+                eb_flat.head = eb_foot.head.copy()
+                eb_flat.tail = eb_foot.tail.copy()
+                eb_flat.roll = eb_foot.roll
+                eb_flat.parent = eb_target
+                eb_flat.use_connect = False
+                eb_flat.use_deform = False
+
+        resolved_limbs.append((target_name, pole_name, lower_name, upper_name, foot_name, flat_name))
         configured.append(target_name)
 
     bpy.ops.object.mode_set(mode="POSE")
     pbones = armature_obj.pose.bones
 
-    for target_name, pole_name, lower_name, upper_name in resolved_limbs:
+    for target_name, pole_name, lower_name, upper_name, foot_name, flat_name in resolved_limbs:
         pb_lower = pbones.get(lower_name)
         if pb_lower is None or target_name not in configured:
             continue
@@ -198,6 +220,22 @@ def setup_humanoid_ik(
                 pb_upper.ik_max_y = math.radians(85.0)
                 pb_upper.ik_min_z = math.radians(-120.0)
                 pb_upper.ik_max_z = math.radians(120.0)
+
+        # Attach flat-foot ground-lock constraint on foot.L/R (driven by ContactSpans)
+        if foot_name and flat_name:
+            pb_foot = pbones.get(foot_name)
+            if pb_foot is not None:
+                for con in list(pb_foot.constraints):
+                    if con.name == "AF_GROUND_ROT":
+                        pb_foot.constraints.remove(con)
+                fcon = pb_foot.constraints.new("COPY_ROTATION")
+                fcon.name = "AF_GROUND_ROT"
+                fcon.target = armature_obj
+                fcon.subtarget = flat_name
+                fcon.target_space = "WORLD"
+                fcon.owner_space = "WORLD"
+                fcon.mix_mode = "REPLACE"
+                fcon.influence = 0.0
 
     bpy.ops.object.mode_set(mode="OBJECT")
     armature_obj.data.show_names = False

@@ -44,6 +44,22 @@ class BoneTrack:
 
 
 @dataclass
+class ContactSpan:
+    """Explicit ground-contact or airborne interval for physics-aware pinning & QA.
+
+    - `mode == "GROUNDED"`: `limb` (`"L"` or `"R"`) is pinned flat to the floor
+      for `[start_frame, end_frame]` with zero Bezier drift.
+    - `mode == "AIRBORNE"`: character is jumping/flying; both feet may leave floor.
+    """
+
+    limb: str
+    start_frame: int
+    end_frame: int
+    mode: str = "GROUNDED"
+    anchor: Optional[str] = None
+
+
+@dataclass
 class AnimClip:
     """Complete animation clip produced by a DSL script."""
 
@@ -52,8 +68,26 @@ class AnimClip:
     start_frame: int = 1
     end_frame: int = 48
     tracks: Dict[str, BoneTrack] = field(default_factory=dict)
+    contacts: List[ContactSpan] = field(default_factory=list)
 
     def track(self, bone: str) -> BoneTrack:
         if bone not in self.tracks:
             self.tracks[bone] = BoneTrack(bone=bone)
         return self.tracks[bone]
+
+    def is_airborne(self, frame: int) -> bool:
+        return any(
+            c.mode == "AIRBORNE" and c.start_frame <= frame <= c.end_frame
+            for c in self.contacts
+        )
+
+    def is_foot_grounded(self, side: str, frame: int) -> bool:
+        s = side.upper()
+        if self.is_airborne(frame):
+            return False
+        return any(
+            c.mode == "GROUNDED"
+            and c.limb.upper() == s
+            and c.start_frame <= frame <= c.end_frame
+            for c in self.contacts
+        )

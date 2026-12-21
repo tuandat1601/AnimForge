@@ -276,8 +276,44 @@ def apply_clip_to_armature(
                 pbone.keyframe_insert(data_path="scale", frame=kf.frame)
 
     _apply_interpolation(action, slot, clip)
+    _apply_ground_contact_locks(armature_obj, clip)
     scene.frame_set(clip.start_frame)
     return applied_bones, missing_bones
+
+
+def _apply_ground_contact_locks(
+    armature_obj: bpy.types.Object,
+    clip: AnimClip,
+) -> None:
+    """Keyframe `AF_GROUND_ROT` constraint influence on `foot.L/R` from `clip.contacts`.
+
+    When a foot is inside a `GROUNDED` ContactSpan, `influence = 1.0` keeps the sole
+    strictly flat on Z=0 regardless of shin/knee bend. Outside grounded spans,
+    `influence = 0.0` releases the ankle for free FK toe pointing / kicking / jumping.
+    """
+    if not clip.contacts:
+        return
+    space = calibrate_armature_space(armature_obj)
+    for side in ("L", "R"):
+        foot_name = space.bone_for(f"foot.{side}")
+        pbone = armature_obj.pose.bones.get(foot_name)
+        if pbone is None:
+            continue
+        con = pbone.constraints.get("AF_GROUND_ROT")
+        if con is None:
+            continue
+        # Keyframe transitions cleanly across the clip range
+        prev_val: Optional[float] = None
+        for f in range(clip.start_frame, clip.end_frame + 1):
+            val = 1.0 if clip.is_foot_grounded(side, f) else 0.0
+            if prev_val is None or val != prev_val or f == clip.end_frame:
+                if prev_val is not None and val != prev_val and f > clip.start_frame:
+                    # Hold previous state up to f - 1 for crisp contact transition
+                    con.influence = prev_val
+                    con.keyframe_insert(data_path="influence", frame=f - 1)
+                con.influence = val
+                con.keyframe_insert(data_path="influence", frame=f)
+                prev_val = val
 
 
 def list_armature_actions(armature_obj: bpy.types.Object) -> List[str]:

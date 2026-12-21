@@ -500,7 +500,7 @@ ANATOMICAL_LIMITS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "thumb_03":   {"flex": (0.0, 80.0),    "abduct": (0.0, 0.0),     "twist": (0.0, 0.0)},
     "thigh":      {"raise_fwd": (-45.0, 125.0), "abduct": (-25.0, 65.0), "twist": (-45.0, 45.0)},
     "shin":       {"flex": (0.0, 145.0),   "abduct": (0.0, 0.0),     "twist": (-8.0, 8.0)},
-    "foot":       {"flex": (-25.0, 50.0),  "abduct": (-20.0, 20.0),  "twist": (-25.0, 25.0)},
+    "foot":       {"flex": (-55.0, 25.0),  "abduct": (-20.0, 20.0),  "twist": (-25.0, 25.0)},
     "toe":        {"flex": (-35.0, 45.0),  "abduct": (-8.0, 8.0),    "twist": (0.0, 0.0)},
 }
 
